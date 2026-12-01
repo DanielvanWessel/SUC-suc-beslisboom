@@ -762,14 +762,19 @@ function suspectHint(pairs){
 }
 
 function examples(m){
+  // Altijd de meest recente voorbeelden, en bij voorkeur producten die nog in de feed staan
   let f = m.pairs.filter(p => p.k === 'echt' || p.k === 'afronding');
-  // bij voorkeur 3 voorbeelden van één dag: dan kan SUC ze aanvinken voor 'Create Jira ticket'
+  const live = f.filter(p => !p.notFound);
+  if (live.length) f = live;
   const byDay = {}; f.forEach(p => (byDay[p.day] = byDay[p.day] || {})[p.pid] = 1);
+  // bij voorkeur 3 voorbeelden van de laatste dag met >= 3: dan kan SUC ze aanvinken voor 'Create Jira ticket'
   const day = Object.keys(byDay).sort().reverse().find(d => Object.keys(byDay[d]).length >= 3);
   if (day) f = f.filter(p => p.day === day);
   const seen = {}, out = [];
   const score = p => (p.k === 'echt' ? 1000 : 0) + Math.abs(p.shop - p.bes) / (p.bes || 1) * 100 - (/[|_]/.test(p.ext) && p.ext.length > 14 ? 50 : 0);
-  for (const p of f.slice().sort((a, b) => score(b) - score(a))) { if (seen[p.pid]) continue; seen[p.pid] = 1; out.push(p); if (out.length === 3) break; }
+  // zonder dag met 3: nieuwste dag eerst, daarbinnen op score
+  const order = day ? (a, b) => score(b) - score(a) : (a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : score(b) - score(a));
+  for (const p of f.slice().sort(order)) { if (seen[p.pid]) continue; seen[p.pid] = 1; out.push(p); if (out.length === 3) break; }
   return out;
 }
 
@@ -1226,7 +1231,7 @@ function cardBody(it){
         <td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.shopTxt || 'niet op voorraad')}</a>` : esc(p.shopTxt || 'niet op voorraad')}</td>
         <td class="small">${p.notFound ? '<span class="chip warn">niet meer in feed</span>' : p.feedAvail === true ? 'op voorraad' : p.feedAvail === false ? 'niet op voorraad' : '–'}</td></tr>`).join('')}
       </tbody></table></div>${invRows.length > 3 ? `<button class="lnk small" data-act="allinv">${VIEW.open[it.id + ':inv'] ? 'minder tonen' : `alle ${invRows.length} tonen`}</button>` : ''}</div>` : '';
-  const rows = m.pairs.slice().sort((a, b) => ['echt','afronding','verdacht','timing'].indexOf(a.k) - ['echt','afronding','verdacht','timing'].indexOf(b.k));
+  const rows = m.pairs.slice().sort((a, b) => (a.notFound ? 1 : 0) - (b.notFound ? 1 : 0) || (a.day < b.day ? 1 : a.day > b.day ? -1 : 0) || ['echt','afronding','verdacht','timing'].indexOf(a.k) - ['echt','afronding','verdacht','timing'].indexOf(b.k));
   const showAll = VIEW.open[it.id] === 'all';
   const tbl = rows.length ? `<div><h3>Prijsafwijkingen (${rows.length}) <span class="small muted">· klik de prijs om de pagina van de shop te openen</span></h3><div class="tbl"><table>
       <thead><tr><th>Dag</th><th>Product</th><th class="n">Beslist</th><th class="n">Site (Dataedis)</th><th class="n">Verschil</th><th>Soort</th></tr></thead><tbody>
