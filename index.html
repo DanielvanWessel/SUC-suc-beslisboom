@@ -194,15 +194,15 @@ pre.ticket{white-space:pre-wrap; background:var(--neutral-soft); border-radius:6
   <section id="step2" class="hidden">
     <h1>Voorstellen beoordelen</h1>
     <p class="lede" id="lede2"></p>
-    <div class="panel" style="padding:12px 14px">
+    <div class="filters" id="filters"></div>
+    <div id="cards"></div>
+    <div class="panel" style="padding:12px 14px; margin-top:16px">
       <div class="row" style="justify-content:space-between"><h2 style="margin:0">Beslisboom</h2>
         <span class="small muted">De eerste regel die past, bepaalt het voorstel. Klik een stap om te filteren.</span></div>
       <div class="tree" id="treeNew"></div>
       <div class="tree" id="treeHer"></div>
       <div class="treehint" id="treeHint"></div>
     </div>
-    <div class="filters" id="filters"></div>
-    <div id="cards"></div>
   </section>
 
   <!-- STAP 3 -->
@@ -615,7 +615,7 @@ const RULES = {
   N1: {t:'Varianten op één URL', d:'Verschillende varianten delen één URL. Dataedis kan dan niet zien welke variantprijs hoort, dus de shop telt niet mee.'},
   N2: {t:'Affiliate', d:'Affiliates tellen niet mee in de KPI en staan standaard op OK.'},
   N3: {t:'Fetch < 30%', d:'Dataedis kan de meeste pagina\'s niet openen of uitlezen (blokkade, proxyfout, geen productpagina).'},
-  N4: {t:'Voorraad ≥ 80%', d:'Bijna alles staat als "niet op voorraad". Meestal leest Dataedis de voorraad verkeerd. Steekproef op de site is verplicht.'},
+  N4: {t:'Voorraad ≥ 80%', d:'Bijna alles staat als "niet op voorraad". Meestal leest Dataedis de voorraad verkeerd. Geen controle nodig: direct Dataedis issue - not yet reported.'},
   N5: {t:'Verdachte uitlezing', d:'De meeste afwijkingen zijn een factor > 3. Dataedis leest waarschijnlijk een ander bedrag uit (stukprijs, onzinbedrag).'},
   N6: {t:'Alleen timing', d:'Alle afwijkingen zijn timing: de feed was al goed, Beslist toonde nog een oude prijs.'},
   N7: {t:'Prijs ≤ 93%', d:'Echte verschillen tussen de prijs op Beslist en op de site. Shop Issue, en bij genoeg voorbeelden een CMDASH-ticket.'},
@@ -805,7 +805,7 @@ function ladder(shop, m){
     if (variantNote(shop.note)) H('Note: varianten op dezelfde URL');
     else H(`${sameUrl.length} URL('s) gedeeld door verschillende producten`);
     return {rule:'N1', to:NYR, note:'Varianten op dezelfde URL: niet meegenomen in SUC', why, flags,
-      check: variantNote(shop.note) ? null : 'Open twee producten met dezelfde URL (zie hieronder). Verandert de URL niet als je een andere variant kiest? Dan klopt dit voorstel. Anders: kies de status die de prijzen rechtvaardigen.',
+      check: null, // geen controle: direct Dataedis issue - not yet reported
       sameUrl};
   }
   P('geen variantprobleem gezien');
@@ -815,8 +815,7 @@ function ladder(shop, m){
   P(`fetch ${pct(m.fetch, 0)}`);
   if (m.fetched && m.invShare >= T.inv){
     H(`${pct(m.invShare, 0)} Inventory MISMATCH`);
-    return {rule:'N4', to:NYR, note:`${pct(m.invShare, 0)} Inventory MISMATCH (${m.inv}/${m.fetched}): voorraad niet goed uitgelezen`, why, flags,
-      check:'Open 2–3 producten (links hieronder): staan ze op de site op voorraad? Ja → Dataedis leest verkeerd (dit voorstel). Nee → het is een echte voorraadfout: kies Shop Issue.'};
+    return {rule:'N4', to:NYR, note:`${pct(m.invShare, 0)} Inventory MISMATCH (${m.inv}/${m.fetched}): voorraad niet goed uitgelezen`, why, flags}; // geen controle: direct Dataedis issue - not yet reported
   }
   P(`voorraad-afwijking ${pct(m.invShare, 0)}`);
   if (m.nonTim > 0 && m.cnt.verdacht / m.nonTim >= 0.5){
@@ -929,7 +928,7 @@ function recheck(shop, m, today){
    APP-STATE
    ================================================================ */
 let S = {data:null, dec:{}, applied:{}, hist:{}, settings:{name:''}};
-let VIEW = {step:1, filter:'open', node:null, open:{}};
+let VIEW = {step:1, filter:'attn', node:null, open:{}};
 let ITEMS = [];
 let sucWin = null, collectorReady = false;
 
@@ -1103,9 +1102,9 @@ function renderReview(){
     (herNodes.length < HER_ORDER.length ? `<span class="small muted" style="align-self:center">+ ${HER_ORDER.length - herNodes.length} regels zonder shops (zie Uitleg)</span>` : '') : '';
   $('treeHint').textContent = VIEW.node ? `${VIEW.node} · ${RULES[VIEW.node].d}` : 'Tip: beweeg over een stap voor de uitleg.';
 
-  const F = [['open','Te beoordelen'],['check','Controle nodig'],['approved','Akkoord'],['changed','Aangepast'],['skipped','Overgeslagen'],['wait','Wachten'],['all','Alles']];
-  const fc = {open:0, check:0, approved:0, changed:0, skipped:0, wait:0, all:ITEMS.length};
-  ITEMS.forEach(it => { const st = decOf(it).state; if (!it.ev.to) fc.wait++; else { fc[st]++; if (st === 'open' && it.ev.check) fc.check++; } });
+  const F = [['attn','Te controleren'],['open','Alle open'],['approved','Akkoord'],['changed','Aangepast'],['skipped','Overgeslagen'],['wait','Wachten'],['all','Alles']];
+  const fc = {attn:0, open:0, approved:0, changed:0, skipped:0, wait:0, all:ITEMS.length};
+  ITEMS.forEach(it => { const st = decOf(it).state; if (!it.ev.to) fc.wait++; else { fc[st]++; if (attnItem(it)) fc.attn++; } });
   $('filters').innerHTML = F.map(([k, l]) => `<button class="btn sm ${VIEW.filter === k ? 'on' : ''}" data-filter="${k}">${l} <span class="muted">${fc[k]}</span></button>`).join('') +
     (fc.open ? `<span style="flex:1"></span><button class="btn sm" id="approveSafe" title="Keur alle open voorstellen goed waarvoor geen controle nodig is en die de KPI niet verlagen of shops uit de KPI halen">Akkoord op alle eenvoudige (${ITEMS.filter(safeItem).length})</button>` : '');
 
@@ -1115,18 +1114,47 @@ function renderReview(){
     if (VIEW.filter === 'all') return true;
     if (VIEW.filter === 'wait') return !it.ev.to;
     if (!it.ev.to) return false;
-    if (VIEW.filter === 'check') return st === 'open' && !!it.ev.check;
+    if (VIEW.filter === 'attn') return attnItem(it);
     return st === VIEW.filter;
   });
-  $('cards').innerHTML = list.length ? list.map(card).join('') : `<div class="empty">${VIEW.filter === 'open' && !VIEW.node ? 'Alles beoordeeld. Ga naar stap 3 om door te voeren.' : 'Geen shops in deze selectie.'}</div>`;
+  const restOpen = fc.open - fc.attn;
+  $('cards').innerHTML = list.length ? list.map(card).join('') : `<div class="empty">${VIEW.filter === 'attn' && !VIEW.node ? `Niets meer te controleren.${restOpen > 0 ? ` Nog ${restOpen} eenvoudige voorstel(len) open: keur ze goed met <i>Akkoord op alle eenvoudige</i> of bekijk ze onder <i>Alle open</i>.` : ' Ga naar stap 3 om door te voeren.'}` : VIEW.filter === 'open' && !VIEW.node ? 'Alles beoordeeld. Ga naar stap 3 om door te voeren.' : 'Geen shops in deze selectie.'}</div>`;
 }
 
 function safeItem(it){
   if (decOf(it).state !== 'open' || !it.ev.to || it.ev.check) return false;
+  // variant- en voorraadshops: geen controle, direct Dataedis issue - not yet reported (mag de KPI uit)
+  if (['N1','N4'].includes(it.ev.rule)) return true;
   const k = itemKpi(it, it.ev.to);
   if (k && (k.dir === 'uit' || k.pp < 0)) return false;
   if (it.ev.flags && it.ev.flags.some(f => f.c === 'warn')) return false;
   return ['N2','N8','H4','H7','H9'].includes(it.ev.rule);
+}
+
+/* Te controleren = open voorstel dat echt een mensenoordeel vraagt: een controle, of een Shop/Beslist Issue (mail/ticket) */
+function attnItem(it){
+  if (decOf(it).state !== 'open' || !it.ev.to) return false;
+  return !!it.ev.check || ['Shop Issue', 'Beslist Issue'].includes(it.ev.to);
+}
+
+/* Concept-mail aan de shop bij prijsverschillen (kopieerbaar) */
+function mailText(it){
+  const {shop, m} = it, days = S.data.days || [];
+  let ex = examples(m);
+  if (!ex.length) ex = m.pairs.filter(p => p.k !== 'timing').slice(0, 3);
+  const datum = days.length > 1 ? `${nlDate(days[0])} t/m ${nlDate(days[days.length - 1])}` : (days.length ? nlDate(days[0]) : '…');
+  const lines = ex.map((p, i) => `${i + 1}. ${p.url || p.ext || p.pid}\n   Prijs in uw feed: ${eur(p.bes)} | Prijs op uw website: ${eur(p.shop)}`).join('\n');
+  return `Beste ${shop.name},
+
+Uit steekproef op ${datum} is gebleken dat uw shopfeed (<feed-URL invullen>) prijzen bevat die niet overeenkomen met uw eigen website${m.priced ? `, bij ${m.priced - Math.round(m.ok || 0)} van de ${m.priced} gecontroleerde producten` : ''}.
+
+Voorbeelden:
+${lines}
+
+Wilt u de prijzen in de feed laten aansluiten op de prijzen op uw website? Zo zien consumenten op Beslist dezelfde prijs als in uw webshop. Laat het ons gerust weten als u vragen heeft.
+
+Met vriendelijke groet,
+Beslist.nl`;
 }
 
 function card(it){
@@ -1159,6 +1187,7 @@ function card(it){
       ? `<button class="btn sm ok" data-act="approve" ${blocked ? 'disabled title="Doe eerst de controle hieronder"' : ''}>Akkoord</button><button class="btn sm" data-act="toggle">${open ? 'Sluiten' : blocked ? 'Controleren' : 'Details'}</button><button class="btn sm" data-act="skip">Overslaan</button>`
       : `<span class="chip ${d.state === 'skipped' ? '' : 'ok'}">${({approved:'akkoord', changed:'aangepast', skipped:'overgeslagen'})[d.state]}</span><button class="btn sm" data-act="undo">Terug</button><button class="btn sm" data-act="toggle">${open ? 'Sluiten' : 'Details'}</button>`;
   }
+  if (ev.to && to === 'Shop Issue') acts += `<button class="btn sm" data-act="mail" title="Kopieer een concept-mail aan de shop met de prijsvoorbeelden">Kopieer mail</button>`;
   return `<article class="card ${cls}" data-id="${it.id}">
     <div class="chead"><div>
       <div class="cname">${esc(shop.name)} <span class="mono">${it.id}</span></div>
@@ -1193,18 +1222,18 @@ function cardBody(it){
   const invRows = m.invRows;
   const invTbl = invRows.length ? `<div><h3>Voorraadafwijkingen (${invRows.length}) <span class="small muted">· Dataedis zag "niet op voorraad"; klik om de pagina van de shop te openen</span></h3><div class="tbl"><table>
       <thead><tr><th>Dag</th><th>Product</th><th class="n">Beslist</th><th>Site (Dataedis)</th><th>Feed</th></tr></thead><tbody>
-      ${(VIEW.open[it.id + ':inv'] ? invRows : invRows.slice(0, 8)).map(p => `<tr><td>${ddmm(p.day)}</td><td><span class="mono">${esc(p.ext || p.pid)}</span></td><td class="n">${eur(p.bes)}</td>
+      ${(VIEW.open[it.id + ':inv'] ? invRows : invRows.slice(0, 3)).map(p => `<tr><td>${ddmm(p.day)}</td><td><span class="mono">${esc(p.ext || p.pid)}</span></td><td class="n">${eur(p.bes)}</td>
         <td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.shopTxt || 'niet op voorraad')}</a>` : esc(p.shopTxt || 'niet op voorraad')}</td>
         <td class="small">${p.notFound ? '<span class="chip warn">niet meer in feed</span>' : p.feedAvail === true ? 'op voorraad' : p.feedAvail === false ? 'niet op voorraad' : '–'}</td></tr>`).join('')}
-      </tbody></table></div>${invRows.length > 8 ? `<button class="lnk small" data-act="allinv">${VIEW.open[it.id + ':inv'] ? 'minder tonen' : `alle ${invRows.length} tonen`}</button>` : ''}</div>` : '';
+      </tbody></table></div>${invRows.length > 3 ? `<button class="lnk small" data-act="allinv">${VIEW.open[it.id + ':inv'] ? 'minder tonen' : `alle ${invRows.length} tonen`}</button>` : ''}</div>` : '';
   const rows = m.pairs.slice().sort((a, b) => ['echt','afronding','verdacht','timing'].indexOf(a.k) - ['echt','afronding','verdacht','timing'].indexOf(b.k));
   const showAll = VIEW.open[it.id] === 'all';
   const tbl = rows.length ? `<div><h3>Prijsafwijkingen (${rows.length}) <span class="small muted">· klik de prijs om de pagina van de shop te openen</span></h3><div class="tbl"><table>
       <thead><tr><th>Dag</th><th>Product</th><th class="n">Beslist</th><th class="n">Site (Dataedis)</th><th class="n">Verschil</th><th>Soort</th></tr></thead><tbody>
-      ${(showAll ? rows : rows.slice(0, 8)).map(p => `<tr><td>${ddmm(p.day)}</td><td><span class="mono">${esc(p.ext || p.pid)}</span>${p.notFound ? ' <span class="chip warn">niet meer in feed</span>' : ''}</td>
+      ${(showAll ? rows : rows.slice(0, 3)).map(p => `<tr><td>${ddmm(p.day)}</td><td><span class="mono">${esc(p.ext || p.pid)}</span>${p.notFound ? ' <span class="chip warn">niet meer in feed</span>' : ''}</td>
         <td class="n">${eur(p.bes)}</td><td class="n">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${eur(p.shop)}</a>` : eur(p.shop)}</td>
         <td class="n">${p.bes ? ((p.shop - p.bes) / p.bes * 100).toFixed(1).replace('.', ',') + '%' : '–'}</td><td class="k-${p.k}">${p.k}</td></tr>`).join('')}
-      </tbody></table></div>${rows.length > 8 ? `<button class="lnk small" data-act="all">${showAll ? 'minder tonen' : `alle ${rows.length} tonen`}</button>` : ''}</div>` : '';
+      </tbody></table></div>${rows.length > 3 ? `<button class="lnk small" data-act="all">${showAll ? 'minder tonen' : `alle ${rows.length} tonen`}</button>` : ''}</div>` : '';
   const same = (ev.sameUrl || []).length ? `<div><h3>Gedeelde URL's</h3><ul class="small">${ev.sameUrl.slice(0, 4).map(s => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url.slice(0, 90))}</a> · ${s.exts.length} producten (${esc(s.exts.slice(0, 4).join(', '))})</li>`).join('')}</ul></div>` : '';
   const perDay = `<div class="small muted">Per dag: ${m.perDay.map(p => `${ddmm(p.d)}: ${p.ok} OK / ${p.mm} prijs / ${p.inv} voorraad van ${p.n}`).join(' · ')}</div>`;
   const jira = jiraFor(it, to);
@@ -1212,8 +1241,8 @@ function cardBody(it){
   const jiraNote = jira ? `<div class="msg info small"><b>Jira:</b> ${({nieuw:'nieuw CMDASH-ticket', vervolg:`vervolgticket op ${jira.key} (gesloten)`, comment:`comment op het open ticket ${jira.key}`, opgelost:`laat in ${jira.key} weten dat het is opgelost`})[jira.action]}${jira.pat && jira.pat.text ? ` · patroon: ${esc(jira.pat.text)}${jira.pat.prio ? ` (prioriteit ${jira.pat.prio})` : ''}` : ''}. De tekst staat klaar in stap 3.</div>`
     : tp && tp.action === 'geen' ? `<div class="msg info small"><b>Geen ticket:</b> ${esc(tp.reasons.join('; '))}.</div>` : '';
   return `<div class="cbody">
-    <div><h3 style="margin-top:0">Waarom dit voorstel</h3>${why}</div>
-    ${check}${jiraNote}${edit}${tbl}${invTbl}${same}${perDay}
+    <details><summary class="small"><b>Waarom dit voorstel</b></summary>${why}</details>
+    ${check}${jiraNote}${edit}${tbl}${invTbl}${same}<details><summary class="small muted">Per dag</summary>${perDay}</details>
     <div class="row small"><a href="${suc}" target="_blank" rel="noopener">Open in SUC Report ↗</a>${shop.jira ? `<a href="https://beslist.atlassian.net/browse/${esc(shop.jira.key)}" target="_blank" rel="noopener">${esc(shop.jira.key)} ↗</a>` : ''}${shop.reviewer ? `<span class="muted">laatste review: ${esc(shop.reviewer)}, ${esc(shop.lastReviewed)}</span>` : ''}</div>
   </div>`;
 }
@@ -1294,7 +1323,7 @@ function acceptData(d, how){
   S.data = d; save(); buildItems();
   const v = d.v && d.v !== APP_VERSION && !d.demo ? `<div class="msg warn">Let op: de bladwijzer is versie ${esc(d.v)}, de app ${APP_VERSION}. Sleep de bladwijzer opnieuw.</div>` : '';
   $('recvMsg').innerHTML = `<div class="msg ok">${how}: ${Object.keys(d.shops).length} shops, ${ITEMS.length} voorstel(len).</div>${v}`;
-  VIEW.filter = 'open'; VIEW.node = null; VIEW.open = {};
+  VIEW.filter = 'attn'; VIEW.node = null; VIEW.open = {};
   setStep(2);
 }
 function acceptApplied(r){
@@ -1388,6 +1417,7 @@ function init(){
       case 'allinv': VIEW.open[id + ':inv'] = !VIEW.open[id + ':inv']; break;
       case 'addnote': d.note = addNotePhrase(finalNote(it), a.dataset.text); break;
       case 'keep': d.keepNote = a.checked; break;
+      case 'mail': copyText(mailText(it)).then(ok => toast(ok ? 'Concept-mail gekopieerd. Vul de feed-URL in.' : 'Kopiëren mislukt.')); return;
       default: return;
     }
     save(); render();

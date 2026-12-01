@@ -49,7 +49,7 @@ shopdata in deze repository en de app stuurt niets naar een server.
 | N1 | varianten op één URL (note, of ≥ 2 gedeelde URL's in de steekproef) | Dataedis issue - not yet reported |
 | N2 | affiliate | OK |
 | N3 | fetch < 30% | Dataedis issue - not yet reported |
-| N4 | ≥ 80% Inventory MISMATCH (steekproef op de site verplicht) | Dataedis issue - not yet reported |
+| N4 | ≥ 80% Inventory MISMATCH (geen controle) | Dataedis issue - not yet reported |
 | N5 | ≥ 50% van de afwijkingen factor > 3 (controle verplicht) | Dataedis issue - not yet reported |
 | N6 | alle afwijkingen timing en die drukken de prijs onder 93% | Beslist Issue |
 | N7 | prijs excl. timing ≤ 93% | Shop Issue (+ CMDASH-ticket als het aanhoudt en er ≥ 3 voorbeelden zijn) |
