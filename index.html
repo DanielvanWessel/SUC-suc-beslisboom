@@ -253,7 +253,7 @@ pre.ticket{white-space:pre-wrap; background:var(--neutral-soft); border-radius:6
     <li><b>(not set yet)</b>: nog niet beoordeeld. Dit is de werkvoorraad.</li>
   </ul>
   <h2>De beslisboom</h2>
-  <p class="small">Voor shops op <i>(not set yet)</i> lopen we de stappen N0 tot en met N8 af; de eerste die past, bepaalt het voorstel. Shops met een status gaan door de hercontrole (H-regels); alleen als de status niet meer klopt, verschijnt een voorstel.</p>
+  <p class="small">Voor shops op <i>(not set yet)</i> lopen we de stappen N0 tot en met N9 af; de eerste die past, bepaalt het voorstel. Shops met een status gaan door de hercontrole (H-regels); alleen als de status niet meer klopt, verschijnt een voorstel.</p>
   <div id="rulesList" class="small"></div>
   <h2>Werkwijze</h2>
   <ol>
@@ -269,7 +269,7 @@ pre.ticket{white-space:pre-wrap; background:var(--neutral-soft); border-radius:6
 
 <script>
 'use strict';
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 const SUC_URL = 'https://backendtools.aks.beslist.nl/sucreport';
 const LS_KEY = 'sucbb:v1';
 
@@ -336,6 +336,7 @@ function sucCollector(){
     var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} ta.remove(); return ok;
   };
   toApp({kind:'suc-hello', v:V});
+  setInterval(function(){ toApp({kind:'suc-alive', v:V}); }, 3000);
 
   /* ---------- SUC uitlezen ---------- */
   var kpiLabel = function(){
@@ -575,7 +576,9 @@ function sucCollector(){
 
   /* Shopdetails van een shop openen op een dag (vanuit de app: "Bekijk in SUC") */
   var openShop = async function(id, day){
-    var m0 = detailModal(); if (shown(m0)) await closeModal(m0);
+    if (collecting || applying) { log('Even geduld: het paneel is nog bezig. Probeer het daarna opnieuw.', 'warn'); return; }
+    var open = $$('.modal').filter(shown);
+    for (var mi = open.length - 1; mi >= 0; mi--) await closeModal(open[mi]);
     if (day) await setDate(day);
     await ensureHideOff();
     var tr = findRow(id); if (!tr) { log('Shop ' + id + ' staat niet in de tabel op ' + day + '.', 'warn'); return; }
@@ -653,7 +656,7 @@ function sucCollector(){
     return {ok: true, key: done.key, msg: 'ticket ' + done.key + ' aangemaakt (' + info + ')'};
   };
 
-  var job = null;
+  var job = null, applying = false;
   var esc5 = function(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); };
   var showJob = function(j){
     job = j;
@@ -677,7 +680,7 @@ function sucCollector(){
     el.innerHTML = h;
     q('ap').onclick = async function(){
       var dry = q('dry').checked, res = [];
-      q('ap').disabled = true;
+      q('ap').disabled = true; applying = true;
       var doTicket = async function(id){
         var cbt = el.querySelector('input[data-tk="' + id + '"]'); var t = tById[id];
         if (!t || !cbt || !cbt.checked) return null;
@@ -713,7 +716,7 @@ function sucCollector(){
       var sent = toApp(msg);
       log((dry ? 'Proef klaar' : ok + ' van ' + res.length + ' doorgevoerd') + (sent ? ', resultaat naar de app gestuurd.' : '. Kopieer het resultaat naar de app.'), ok || dry ? 'ok' : 'warn');
       if (!sent) { var b = document.createElement('button'); b.className = 'x'; b.textContent = 'Kopieer resultaat'; b.onclick = function(){ copy(JSON.stringify(msg)); b.textContent = 'Gekopieerd'; }; el.appendChild(b); }
-      q('ap').disabled = false;
+      q('ap').disabled = false; applying = false;
     };
   };
   q('jp').addEventListener('input', function(){
@@ -744,7 +747,8 @@ const RULES = {
   N5: {t:'Verdachte uitlezing', d:'De meeste afwijkingen zijn een factor > 3. Dataedis leest waarschijnlijk een ander bedrag uit (stukprijs, onzinbedrag).'},
   N6: {t:'Alleen timing', d:'Alle afwijkingen zijn timing: de feed was al goed, Beslist toonde nog een oude prijs.'},
   N7: {t:'Prijs ≤ 93%', d:'Echte verschillen tussen de prijs op Beslist en op de site. Shop Issue, en bij genoeg voorbeelden een CMDASH-ticket.'},
-  N8: {t:'Prijs > 93%', d:'De prijzen kloppen. Status OK.'},
+  N8: {t:'Prijs > 93%', d:'De prijzen kloppen, op minstens 10 gemeten prijzen. Status OK.'},
+  N9: {t:'Te weinig prijzen', d:'Geen probleem gezien, maar minder dan 10 gemeten prijzen: te weinig om OK te geven. De shop blijft open (not set yet) tot er meer metingen zijn.'},
   H1: {t:'OK, maar prijs ≤ 93%', d:'Status OK, maar de prijzen kloppen niet meer.'},
   H2: {t:'OK, maar uitleesfout', d:'Status OK, maar vrijwel alle afwijkingen zijn verdacht (factor > 3) of er klopt niets: Dataedis leest verkeerd.'},
   H3: {t:'OK, maar fetch < 30%', d:'Status OK, maar Dataedis kan de pagina\'s niet meer uitlezen.'},
@@ -758,7 +762,7 @@ const RULES = {
   H11:{t:'Beslist Issue > 30 dagen', d:'Is de interne oorzaak opgelost? Dan opnieuw door de beslisboom.'},
   H12:{t:'Tussenstatus > 14 dagen', d:'Recheck, Research of Ignore staat al lang. Opnieuw door de beslisboom.'}
 };
-const NEW_ORDER = ['N0','N1','N2','N3','N4','N5','N6','N7','N8'];
+const NEW_ORDER = ['N0','N1','N2','N3','N4','N5','N6','N7','N8','N9'];
 const HER_ORDER = ['H1','H2','H3','H4','H5','H6','H7','H8','H9','H10','H11','H12'];
 
 function kind(p){
@@ -971,6 +975,10 @@ function ladder(shop, m){
     const parts = ['echt','afronding','verdacht'].filter(k => m.cnt[k]).map(k => `${m.cnt[k]} ${k}`).join(', ');
     return {rule:'N7', to:'Shop Issue', note:`Prijs ${pct(m.rate)} op ${m.priced} prijzen${parts ? ' (' + parts + ')' : ''}${pat.text ? '; ' + pat.text : ''}`, why, flags, pat};
   }
+  if (m.priced < T.minPriced){
+    H(`maar ${m.priced} ${m.priced === 1 ? 'prijs' : 'prijzen'} gemeten (min. ${T.minPriced})`);
+    return {rule:'N9', to:null, note:'', why, flags};
+  }
   H(m.rate == null ? 'geen prijsafwijkingen te beoordelen' : `prijs excl. timing ${pct(m.rate)} op ${m.priced} prijzen`);
   return {rule:'N8', to:'OK', note: m.rate == null ? 'Auto: geen prijzen gemeten' : `Auto: prijs ${pct(m.rate)} op ${m.priced} prijzen`, why, flags};
 }
@@ -1063,7 +1071,9 @@ function recheck(shop, m, today){
 let S = {data:null, dec:{}, applied:{}, hist:{}, tix:{}, reported:{}, settings:{name:'', sheetUrl:''}};
 let VIEW = {step:1, filter:'attn', node:null, open:{}};
 let ITEMS = [];
-let sucWin = null, collectorReady = false, pendingOpen = null;
+let sucWin = null, collectorReady = false, pendingOpen = null, lastAlive = 0;
+/* paneel in SUC leeft = binnen 8 s een hartslag gehad (verdwijnt als het SUC-tabblad herlaadt of wegnavigeert) */
+const sucAlive = () => !!(sucWin && !sucWin.closed && Date.now() - lastAlive < 8000);
 
 function save(){ try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { try { localStorage.setItem(LS_KEY, JSON.stringify({...S, data:null})); } catch (_) {} } }
 function load(){ try { const s = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); if (s && s.data) S = {dec:{}, applied:{}, hist:{}, tix:{}, reported:{}, ...s, settings:{name:'', sheetUrl:'', ...(s.settings || {})}}; } catch (e) {} }
@@ -1259,8 +1269,8 @@ function renderReview(){
 
 function safeItem(it){
   if (decOf(it).state !== 'open' || !it.ev.to || it.ev.check) return false;
-  // variant- en voorraadshops: geen controle, direct Dataedis issue - not yet reported (mag de KPI uit)
-  if (['N1','N4'].includes(it.ev.rule)) return true;
+  // variant-, fetch- en voorraadshops: geen controle, direct Dataedis issue - not yet reported (mag de KPI uit)
+  if (['N1','N3','N4','H3'].includes(it.ev.rule)) return true;
   const k = itemKpi(it, it.ev.to);
   if (k && (k.dir === 'uit' || k.pp < 0)) return false;
   if (it.ev.flags && it.ev.flags.some(f => f.c === 'warn')) return false;
@@ -1313,16 +1323,17 @@ function dayLine(it){
    volgt de juiste dag zodra je de bladwijzer aanklikt. */
 function openSuc(id, day){
   const msg = {kind:'suc-open', id, day};
-  pendingOpen = msg;
-  if (sucWin && !sucWin.closed){
+  if (sucAlive()){
+    pendingOpen = null;
     try { sucWin.postMessage(msg, '*'); } catch (_) {}
-    try { sucWin.focus(); } catch (_) {}
-    toast(collectorReady ? `SUC opent de shop op ${nlDate(day)}.` : `Klik in het SUC-tabblad op de bladwijzer; daarna opent de shop op ${nlDate(day)}.`);
-    if (collectorReady) pendingOpen = null;
+    try { window.open('', 'suc-report'); } catch (_) {}  // brengt het SUC-tabblad naar voren, zonder te herladen
+    toast(`SUC opent de shop op ${nlDate(day)}.`);
     return;
   }
-  sucWin = window.open(`${SUC_URL}?shop=${id}`, 'suc-report'); collectorReady = false;
-  toast(`SUC opent op vandaag. Klik op de bladwijzer om naar ${nlDate(day)} te gaan, of kies die datum zelf.`);
+  // geen actief paneel (tabblad dicht, herladen of nooit bladwijzer geklikt): SUC-tabblad (her)openen op deze shop
+  pendingOpen = msg;
+  sucWin = window.open(`${SUC_URL}?shop=${id}`, 'suc-report'); collectorReady = false; lastAlive = 0;
+  toast(`SUC opent op vandaag. Klik daar op de bladwijzer: dan springt hij naar ${nlDate(day)}. Of kies die datum zelf.`);
 }
 
 function card(it){
@@ -1444,7 +1455,7 @@ function renderApply(){
     ${act.filter(it => changes.includes(it) || newTickets([it]).length).map(it => { const k = itemKpi(it), tk = newTickets([it]).length; return `<tr><td>${esc(it.shop.name)} <span class="mono muted">${it.id}</span>${tk ? ' <span class="chip acc">+ ticket</span>' : ''}</td><td>${stPill(it.shop.status)} → ${stPill(finalTo(it))}</td><td class="small">${decOf(it).keepNote ? '<i class="muted">huidige note blijft</i>' : esc(finalNote(it))}${tk ? '<i class="muted">, + ticketnummer</i>' : ''}</td><td class="small">${k ? `${k.dir} ${(k.pp > 0 ? '+' : '−') + Math.abs(k.pp).toFixed(2).replace('.', ',')} pp` : '–'}</td></tr>`; }).join('')}
     </tbody></table></div>
     <div class="row" style="margin-top:12px"><button class="btn primary" id="btnSend">Stuur naar SUC (${nSend})</button><button class="btn" id="btnCopyJob">Kopieer opdracht</button>
-    <span class="small muted" id="sendState">${sucWin && !sucWin.closed ? (collectorReady ? 'SUC-paneel staat klaar.' : 'Klik in de SUC Report op de bladwijzer als het paneel nog niet open is.') : 'De SUC Report opent in een nieuw tabblad; klik daar op de bladwijzer.'}</span></div>
+    <span class="small muted" id="sendState">${sucWin && !sucWin.closed ? (sucAlive() ? 'SUC-paneel staat klaar.' : 'Klik in de SUC Report op de bladwijzer als het paneel nog niet open is.') : 'De SUC Report opent in een nieuw tabblad; klik daar op de bladwijzer.'}</span></div>
     <div class="row small" style="margin-top:10px"><label>Jouw naam (voor tickets): <input type="text" id="myName" value="${esc(S.settings.name)}" placeholder="voornaam" style="width:160px"></label></div>`
     : `<p class="muted">Nog niets om door te voeren. Geef in stap 2 akkoord op voorstellen.</p>`}
     ${done.length ? `<h3>Al doorgevoerd (${done.length})</h3><p class="small muted">${done.map(it => esc(it.shop.name) + ' → ' + esc(S.applied[it.id].to) + (S.tix[it.id] ? ` (${esc(S.tix[it.id])})` : '')).join(' · ')}</p>` : ''}
@@ -1470,10 +1481,12 @@ function newTickets(items){
 }
 function sendJob(job, stateEl){
   copyText(JSON.stringify(job));
-  if (!sucWin || sucWin.closed){ sucWin = window.open(SUC_URL, 'suc-report'); collectorReady = false; }
+  if (!sucWin || sucWin.closed){ sucWin = window.open(SUC_URL, 'suc-report'); collectorReady = false; lastAlive = 0; }
+  const aliveNow = sucAlive();
   try { sucWin.postMessage(job, '*'); } catch (_) {}
-  if (stateEl) stateEl.textContent = collectorReady ? 'Verstuurd. Controleer de lijst in het SUC-paneel en klik daar op Doorvoeren.' : 'Opdracht staat ook op je klembord. Open het SUC-paneel (bladwijzer) en plak hem daar als hij niet vanzelf verschijnt.';
-  const iv = setInterval(() => { if (collectorReady && sucWin && !sucWin.closed){ try { sucWin.postMessage(job, '*'); } catch (_) {} clearInterval(iv); } }, 1500);
+  if (stateEl) stateEl.textContent = sucAlive() ? 'Verstuurd. Controleer de lijst in het SUC-paneel en klik daar op Doorvoeren.' : 'Opdracht staat ook op je klembord. Open het SUC-paneel (bladwijzer) en plak hem daar als hij niet vanzelf verschijnt.';
+  if (aliveNow) return;
+  const iv = setInterval(() => { if (sucAlive() && sucWin && !sucWin.closed){ try { sucWin.postMessage(job, '*'); } catch (_) {} clearInterval(iv); } }, 1500);
   setTimeout(() => clearInterval(iv), 120000);
 }
 
@@ -1643,6 +1656,10 @@ function showApplyMsg(r){
 
 window.addEventListener('message', e => {
   const d = e.data; if (!d || typeof d !== 'object') return;
+  if (d.kind === 'suc-alive' || d.kind === 'suc-hello'){
+    lastAlive = Date.now(); collectorReady = true;
+    if (e.source && (!sucWin || sucWin.closed)) sucWin = e.source;  // app herladen terwijl SUC nog open stond
+  }
   if (d.kind === 'suc-hello'){
     collectorReady = true; const s = $('sendState'); if (s) s.textContent = 'SUC-paneel staat klaar.';
     if (pendingOpen && sucWin && !sucWin.closed){ const m = pendingOpen; pendingOpen = null; setTimeout(() => { try { sucWin.postMessage(m, '*'); } catch (_) {} }, 400); }

@@ -60,12 +60,13 @@ shopdata in deze repository en de app stuurt niets naar een server.
 | N0 | < 3 samples in het venster | wachten |
 | N1 | varianten op één URL (note, of ≥ 2 gedeelde URL's in de steekproef) | Dataedis issue - not yet reported |
 | N2 | affiliate | OK |
-| N3 | fetch < 30% | Dataedis issue - not yet reported |
+| N3 | fetch < 30% (uitgelezen = OK + MISMATCH + Inventory, gedeeld door alle samples) | Dataedis issue - not yet reported |
 | N4 | ≥ 80% Inventory MISMATCH (geen controle) | Dataedis issue - not yet reported |
 | N5 | ≥ 50% van de afwijkingen factor > 3 (controle verplicht) | Dataedis issue - not yet reported |
 | N6 | alle afwijkingen timing en die drukken de prijs onder 93% | Beslist Issue |
 | N7 | prijs excl. timing ≤ 93% | Shop Issue (+ CMDASH-ticket als het aanhoudt en er ≥ 3 voorbeelden zijn) |
-| N8 | anders | OK |
+| N8 | prijs > 93% op ≥ 10 gemeten prijzen | OK |
+| N9 | anders (minder dan 10 gemeten prijzen) | wachten: blijft open |
 
 Hercontrole (H1–H12) controleert shops die al een status hebben, bijvoorbeeld een
 Shop Issue waarvan de prijzen weer kloppen, of een Dataedis Issue waarbij Dataedis weer
