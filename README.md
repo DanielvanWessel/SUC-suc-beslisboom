@@ -25,15 +25,27 @@ Er is niets te installeren: geen git, Python of Node. `start.bat` gebruikt allee
 2. **Beoordelen.** Per shop zie je het voorstel, de regel uit de beslisboom die het
    bepaalde, de cijfers erachter en de prijsafwijkingen met links naar de pagina van de
    shop. Gele blokken vragen een controle op de site voordat je akkoord kunt geven.
+   Onder elke shop staan de dagen uit het venster: klik een dag en de SUC Report opent
+   de shopdetails op precies die datum (de gemarkeerde dag is die van de voorbeelden).
 3. **Doorvoeren.** *Stuur naar SUC* zet de goedgekeurde besluiten klaar in het SUC-paneel.
    Daar zie je de lijst nog één keer en klik je zelf op *Doorvoeren*. Het paneel gebruikt
    *Bulk status* van de SUC Report: per shop controleert het eerst of de huidige status nog
    is wat de app verwacht, en na het opslaan leest het de nieuwe status terug. Met
-   *Proef* zie je wat er zou gebeuren zonder iets op te slaan.
+   *Proef* zie je wat er zou gebeuren zonder iets op te slaan of aan te maken.
 
-Tickets maak je via de knop *Create Jira ticket* in de SUC Report, zodat de Jira-badge
-klopt. *Voorbereiden* in het paneel opent de shop met het juiste subject en de
-voorbeelden al aangevinkt; aanmaken doe je zelf.
+   Bevestigde Shop Issues krijgen in dezelfde ronde hun CMDASH-ticket, via de knop
+   *Create Jira ticket* van SUC (dan kloppen de Jira-badge en de werklijst): subject
+   *Verkeerde prijzen in de feed*, de voorbeelden aangevinkt, prioriteit uit het
+   prijspatroon en de concept-mail onderaan de omschrijving. Het ticketnummer komt achter
+   de note. Heeft de shop al een open ticket, of noemt de note al een CMDASH-nummer, dan
+   komt er geen tweede ticket. Comments op een open ticket plaats je zelf.
+4. **Dataedis melden.** Shops die je in deze ronde op *Dataedis issue - not yet reported*
+   hebt gezet, komen hier. Per shop kies je de categorie van de Dataedis-sheet en pas je
+   zo nodig de voorbeeld-URL en de (Engelse) issuetekst aan. *Kopieer regels* zet ze in de
+   kolomvolgorde van de sheet op je klembord; plak ze in kolom A van de eerste lege regel.
+   Daarna zet *Staat in de sheet* ze via het SUC-paneel op *Dataedis Issue*, met
+   "gemeld in Dataedis-sheet" achter de note. De link naar de sheet vul je één keer in
+   de app in; hij staat bewust niet in deze repository.
 
 ## Privacy
 

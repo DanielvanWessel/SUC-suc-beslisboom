@@ -99,6 +99,12 @@ textarea{width:100%; resize:vertical}
 .metrics{display:flex; gap:6px 14px; flex-wrap:wrap; margin-top:6px; font-size:.84rem; color:var(--muted)}
 .metrics b{color:var(--fg); font-variant-numeric:tabular-nums; font-weight:600}
 .flags{display:flex; gap:5px; flex-wrap:wrap; margin-top:7px}
+.days{display:flex; gap:5px; flex-wrap:wrap; align-items:center; margin-top:7px; font-size:.8rem; color:var(--muted)}
+.daybtn{font:inherit; font-size:.78rem; border:1px solid var(--line); background:var(--surface); color:var(--fg); border-radius:6px; padding:1px 8px; cursor:pointer}
+.daybtn:hover{border-color:var(--accent); color:var(--accent)}
+.daybtn.ex{border-color:var(--accent); background:var(--accent-soft); color:var(--accent); font-weight:600}
+.daybtn.none{color:var(--muted)}
+table.rep{table-layout:fixed; width:100%; min-width:760px} table.rep td{vertical-align:top} table.rep select{width:100%} table.rep textarea, table.rep input[type=text]{width:100%; font-size:.82rem}
 .acts{display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end}
 .cbody{border-top:1px solid var(--line); padding:12px 14px; display:grid; gap:12px}
 .why{margin:0; padding-left:1.1rem; font-size:.9rem}
@@ -148,6 +154,7 @@ pre.ticket{white-space:pre-wrap; background:var(--neutral-soft); border-radius:6
     <button data-step="1" aria-current="true">1 · Ophalen</button>
     <button data-step="2" disabled>2 · Beoordelen <span class="cnt" id="cntOpen">0</span></button>
     <button data-step="3" disabled>3 · Doorvoeren <span class="cnt" id="cntApproved">0</span></button>
+    <button data-step="4" disabled>4 · Dataedis melden <span class="cnt" id="cntReport">0</span></button>
   </nav>
   <div class="topright">
     <span class="stamp" id="stamp">Nog geen data</span>
@@ -208,9 +215,16 @@ pre.ticket{white-space:pre-wrap; background:var(--neutral-soft); border-radius:6
   <!-- STAP 3 -->
   <section id="step3" class="hidden">
     <h1>Doorvoeren</h1>
-    <p class="lede">Goedgekeurde besluiten gaan naar het SUC-paneel. Daar zie je de lijst nog één keer en klik je zelf op <b>Doorvoeren</b>. Het paneel controleert per shop of de status nog is wat deze app verwacht, en leest na het opslaan de nieuwe status terug.</p>
+    <p class="lede">Goedgekeurde besluiten gaan naar het SUC-paneel. Daar zie je de lijst nog één keer en klik je zelf op <b>Doorvoeren</b>. Het paneel controleert per shop of de status nog is wat deze app verwacht, en leest na het opslaan de nieuwe status terug. Bevestigde Shop Issues krijgen daarbij in één keer hun CMDASH-ticket.</p>
     <div class="panel" id="applyPanel"></div>
     <div class="panel" id="jiraPanel"></div>
+  </section>
+
+  <!-- STAP 4 -->
+  <section id="step4" class="hidden">
+    <h1>Melden bij Dataedis</h1>
+    <p class="lede">Shops die je in deze ronde op <i>Dataedis issue - not yet reported</i> hebt gezet. Zet ze in de Dataedis-sheet en zet ze daarna in SUC op <b>Dataedis Issue</b>.</p>
+    <div class="panel" id="reportPanel"></div>
   </section>
 </main>
 
@@ -245,15 +259,17 @@ pre.ticket{white-space:pre-wrap; background:var(--neutral-soft); border-radius:6
   <ol>
     <li>Haal data op (laatste 3 volle dagen; vandaag telt nooit mee).</li>
     <li>Loop de voorstellen langs. Gele blokken vragen een controle op de site voordat je akkoord geeft.</li>
-    <li>Voer door via het SUC-paneel. Maak tickets via de knop <i>Create Jira ticket</i> in SUC, zodat de Jira-badge klopt.</li>
+    <li>Voer door via het SUC-paneel. Bevestigde Shop Issues krijgen daarbij hun CMDASH-ticket via de knop <i>Create Jira ticket</i> van SUC (Jira-badge en werklijst kloppen dan), met de concept-mail onderaan.</li>
+    <li>Meld de shops die je op <i>not yet reported</i> hebt gezet in de Dataedis-sheet (stap 4) en zet ze daarna op <i>Dataedis Issue</i>.</li>
   </ol>
+  <p class="small">Bij elke shop zie je de dagen uit het venster. Klik een dag om de shopdetails in de SUC Report op precies die dag te openen; de gemarkeerde dag is die van de voorbeelden.</p>
   <h2>Bronnen</h2>
   <p class="small muted">De regels komen uit de SUC-reviewronde van november 2026 (beslisladder N0–N8, hercontrole en ticketregels). Vragen of een regel die niet klopt: meld het bij de beheerder van deze app.</p>
 </div></div>
 
 <script>
 'use strict';
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.3.0';
 const SUC_URL = 'https://backendtools.aks.beslist.nl/sucreport';
 const LS_KEY = 'sucbb:v1';
 
@@ -404,11 +420,12 @@ function sucCollector(){
     var sb = txt(m.querySelector('.divReviewStatus'));
     var note = (sb.match(/Note:\s*([\s\S]*)$/) || [])[1] || '';
     var reviewer = (sb.match(/ by\s+(\S+)/) || [])[1] || '';
-    var rows = [], urls = {};
+    var rows = [], urls = {}, errUrl = null;
     $$('tbody tr', m).filter(function(r){ return r.cells.length >= 8; }).forEach(function(r){
       var c = r.cells, sp = c[1].querySelectorAll('span'), a = c[4].querySelector('a');
       var msg = txt(c[7]), url = a ? a.href : '', pid = sp[0] ? txt(sp[0]) : '', ext = sp[1] ? txt(sp[1]) : '';
       if (url && /OK|MISMATCH/.test(msg)) { (urls[url] = urls[url] || {}); urls[url][ext || pid] = 1; }
+      if (url && msg && !/OK|MISMATCH/.test(msg) && !errUrl) errUrl = {url: url, msg: msg.slice(0, 120)};
       if (!/MISMATCH/.test(msg)) return;
       var feed = (r.title.match(/MappedFeedline:\s*([^\n]*)/) || [])[1] || '';
       rows.push({pid: pid, ext: ext, cat: txt(c[2]), url: url, shop: money(txt(c[4])), bes: money(txt(c[5]).replace(/timing/i, '')),
@@ -419,7 +436,7 @@ function sucCollector(){
     });
     var same = Object.keys(urls).filter(function(u){ return Object.keys(urls[u]).length >= 2; }).map(function(u){ return {url: u, exts: Object.keys(urls[u])}; });
     await closeModal(m);
-    return {note: note.trim(), reviewer: reviewer, rows: rows, same: same};
+    return {note: note.trim(), reviewer: reviewer, rows: rows, same: same, errUrl: errUrl};
   };
 
   var needsDetails = function(s, days, scope){
@@ -431,9 +448,11 @@ function sucCollector(){
     var withMM = days.filter(function(d){ var c = s.days[d]; return c && (c.mm > 0 || (fetched && sum.inv / fetched >= 0.2 && c.inv > 0)); });
     var last = withData.length ? [withData[withData.length - 1]] : days.filter(function(d){ return s.days[d] && s.days[d].n > 0; }).slice(-1);
     var uniq = function(a){ return a.filter(function(x, i){ return a.indexOf(x) === i; }); };
-    if (s.status === '(not set yet)') return withData;
+    // geen enkele pagina uitgelezen: toch één dag details, voor een voorbeeld-URL (Dataedis-sheet)
+    if (s.status === '(not set yet)') return withData.length ? withData : last;
     if (scope !== 'all') return [];
     var st = s.status;
+    if (st === 'OK' && sum.n >= 10 && fetch < 0.3) return last;
     if (st === 'OK') return (priced >= 10 && rough <= 0.95) ? (withMM.length ? withMM : last) : [];
     if (st === 'Dataedis Issue') return (fetch >= 0.7 && priced >= 10) ? uniq(withMM.concat(last)) : [];
     return uniq(withMM.concat(last));
@@ -476,6 +495,7 @@ function sucCollector(){
             s.days[dd].rows = det.rows;
             if (det.note || det.reviewer) { s.note = det.note; s.reviewer = det.reviewer; }
             if (det.same.length) s.same = (s.same || []).concat(det.same.map(function(x){ x.day = dd; return x; }));
+            if (det.errUrl) s.errUrl = det.errUrl;
             s.detailDays = (s.detailDays || []).concat([dd]);
           } else {
             s.detailFail = (s.detailFail || []).concat([dd]);
@@ -529,13 +549,21 @@ function sucCollector(){
     await sleep(300);
     return body;
   };
-  var applyOne = async function(c, dry){
+  /* suffix: tekst die achter de note komt (ticketnummer, "gemeld in Dataedis-sheet").
+     Bij keepNote wordt de huidige note uit SUC aangevuld; anders de nieuwe note. */
+  var applyOne = async function(c, dry, suffix){
     if (!ENU[c.to]) return {ok: false, msg: 'onbekende status ' + c.to};
     var body = await fillBulk(c);
     var pre = await bulkCheck(body, c.id, function(r){ return r.to === c.to; });
     if (!pre) return {ok: false, msg: 'shop niet gevonden in SUC'};
     if (pre.status !== c.from) return {ok: false, msg: 'status is intussen ' + pre.status + ' (verwacht ' + c.from + '): overgeslagen'};
-    if (dry) return {ok: true, dry: true, msg: 'proef: ' + pre.status + ' → ' + pre.to};
+    var note = null;
+    if (suffix) {
+      var base = c.keepNote ? (pre.note || '') : (c.note || '');
+      note = base ? base.replace(/[\s.;,]+$/, '') + suffix : suffix.replace(/^[\s;,]+/, '');
+    }
+    if (dry) return {ok: true, dry: true, msg: 'proef: ' + pre.status + ' → ' + pre.to + (note ? ' · note: ' + note : '')};
+    if (note) { fire(body.querySelector('input'), note); await sleep(300); }
     var go = $$('button', body).find(function(b){ return /Zet \d+ shop/.test(txt(b)); });
     if (!go || go.disabled) return {ok: false, msg: 'knop Zet om niet beschikbaar'};
     go.click(); await sleep(1500);
@@ -544,43 +572,141 @@ function sucCollector(){
     if (post && post.status === c.to) return {ok: true, msg: 'opgeslagen en teruggelezen'};
     return {ok: false, msg: 'na opslaan: ' + (post ? post.status : 'onbekend') + ' — controleer handmatig'};
   };
-  var prepTicket = async function(t){
-    if (t.day) { await setDate(t.day); await ensureHideOff(); }
-    var tr = findRow(t.id); if (!tr) return 'shop staat niet in de tabel op ' + t.day;
+
+  /* Shopdetails van een shop openen op een dag (vanuit de app: "Bekijk in SUC") */
+  var openShop = async function(id, day){
+    var m0 = detailModal(); if (shown(m0)) await closeModal(m0);
+    if (day) await setDate(day);
+    await ensureHideOff();
+    var tr = findRow(id); if (!tr) { log('Shop ' + id + ' staat niet in de tabel op ' + day + '.', 'warn'); return; }
+    tr.scrollIntoView({block: 'center'}); tr.click();
+    log('Shop ' + id + ' geopend op ' + day + '.', 'ok');
+  };
+
+  var waitFor = async function(fn, ms){ var t0 = Date.now(); while (Date.now() - t0 < ms) { var v = fn(); if (v) return v; await sleep(250); } return null; };
+  var openTicketDetails = async function(t){
+    var tr = findRow(t.id); if (!tr) return null;
     var m = detailModal(); tr.click();
-    var t0 = Date.now(); while (Date.now() - t0 < 15000) { await sleep(200); if (shown(m) && txt(m.querySelector('.modal-title')).indexOf('(' + t.id + ')') >= 0 && m.querySelectorAll('tbody tr').length) break; }
+    var ok = await waitFor(function(){ return shown(m) && txt(m.querySelector('.modal-title')).indexOf('(' + t.id + ')') >= 0 && m.querySelectorAll('tbody tr').length; }, 20000);
+    await sleep(1200);
+    return ok ? m : null;
+  };
+  var ticketKey = function(m){
+    var a = $$('a.badge', m).find(function(x){ return /Jira\s+[A-Z]+-\d+/.test(txt(x)) && !x.classList.contains('text-decoration-line-through'); });
+    return a ? (txt(a).match(/[A-Z]+-\d+/) || [])[0] : null;
+  };
+  /* CMDASH-ticket via de eigen knop van SUC (Create Jira ticket), zodat de Jira-badge en de werklijst kloppen */
+  var createTicket = async function(t, dry){
+    if (t.day) { await setDate(t.day); await ensureHideOff(); }
+    var tr = findRow(t.id); if (!tr) return {ok: false, msg: 'shop staat niet in de tabel op ' + t.day};
+    if (t.action === 'vervolg') {
+      var rm = $$('button', tr).find(function(b){ return txt(b) === 'Remove'; });
+      if (rm && dry) return {ok: true, dry: true, msg: 'proef: zou de verwijzing naar het gesloten ' + (t.key || 'ticket') + ' loskoppelen en een vervolgticket maken'};
+      if (rm) {
+        rm.click();
+        await waitFor(function(){ var r = findRow(t.id); return r && !$$('button', r).some(function(b){ return txt(b) === 'Remove' || txt(b) === '…'; }); }, 15000);
+      }
+    }
+    var m = await openTicketDetails(t); if (!m) return {ok: false, msg: 'shopdetails gingen niet open'};
+    var have = ticketKey(m);
+    if (have) { await closeModal(m); return {ok: true, key: have, existed: true, msg: 'had al open ticket ' + have}; }
+    var noteKey = (txt(m.querySelector('.divReviewStatus')).match(/\bCMDASH-\d+/) || [])[0];
+    if (noteKey) { await closeModal(m); return {ok: false, msg: 'note noemt al ' + noteKey + ' (ticket buiten SUC om): geen nieuw ticket gemaakt, controleer zelf'}; }
+    var cbtn = $$('button', m).find(function(b){ return txt(b) === 'Create Jira ticket'; });
+    if (!cbtn) { await closeModal(m); return {ok: false, msg: 'geen knop Create Jira ticket in de shopdetails'}; }
     var sel = $$('select', m).find(function(s){ return /subject/i.test(s.title || ''); });
-    if (sel) fire(sel, 'prices');
+    if (sel) { fire(sel, 'prices'); await sleep(300); }
     var n = 0;
     $$('tbody tr', m).forEach(function(r){
       var sp = r.cells[1] && r.cells[1].querySelector('span'); var cb = r.querySelector('input[type=checkbox]');
-      if (sp && cb && t.pids.indexOf(txt(sp)) >= 0 && !cb.checked) { cb.click(); n++; }
+      if (sp && cb && (t.pids || []).indexOf(txt(sp)) >= 0 && !cb.checked) { cb.click(); n++; }
     });
-    return 'shopdetails open: subject gekozen, ' + n + ' voorbeeld(en) aangevinkt. Controleer en klik zelf op Create Jira ticket.';
+    await sleep(400);
+    cbtn.click();
+    var jm = await waitFor(function(){
+      return $$('.modal').find(function(x){ return shown(x) && /Add Jira ticket/.test(txt(x.querySelector('.modal-title'))) && x.querySelector('textarea[id^=jiraDesc_]'); });
+    }, 30000);
+    if (!jm) { await closeModal(m); return {ok: false, msg: 'ticketvenster ging niet open'}; }
+    var pr = jm.querySelector('select[id^=jiraPrio_]'), de = jm.querySelector('textarea[id^=jiraDesc_]');
+    if (pr && t.prio && $$('option', pr).some(function(o){ return o.value === t.prio; })) fire(pr, t.prio);
+    var lines = de.value.split('\n');
+    if (t.extra) lines.splice(1, 0, '', t.extra);
+    var desc = lines.join('\n') + (t.mail ? '\n\n----\nConcept-mail voor de shop (onboarding kan deze met minimale aanpassingen versturen):\n\n' + t.mail : '');
+    fire(de, desc); await sleep(400);
+    var info = n + ' voorbeeld(en), prioriteit ' + (pr ? pr.value : '?');
+    if (dry) {
+      var cancel = $$('button', jm).find(function(b){ return txt(b) === 'Cancel'; }); if (cancel) cancel.click();
+      await sleep(400); await closeModal(m);
+      return {ok: true, dry: true, msg: 'proef: ticket ingevuld (' + info + '), niet aangemaakt'};
+    }
+    var go = $$('button', jm).find(function(b){ return txt(b) === 'Create ticket'; });
+    if (!go || go.disabled) { await closeModal(m); return {ok: false, msg: 'knop Create ticket niet beschikbaar'}; }
+    go.click();
+    var done = await waitFor(function(){
+      var err = jm.querySelector('.alert-danger'); if (err && txt(err)) return {err: txt(err)};
+      if (!shown(jm)) { var k = ticketKey(m); if (k) return {key: k}; }
+      return null;
+    }, 45000);
+    if (!done) return {ok: false, msg: 'geen bevestiging binnen 45 s — controleer de shop in SUC'};
+    if (done.err) { var c2 = $$('button', jm).find(function(b){ return txt(b) === 'Cancel'; }); if (c2) c2.click(); await sleep(300); await closeModal(m); return {ok: false, msg: done.err}; }
+    await closeModal(m);
+    return {ok: true, key: done.key, msg: 'ticket ' + done.key + ' aangemaakt (' + info + ')'};
   };
+
   var job = null;
+  var esc5 = function(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); };
   var showJob = function(j){
     job = j;
-    var el = q('jobui'); q('job').textContent = 'Opdracht van ' + (j.by || 'de app') + ' (' + j.changes.length + ' statuswijziging(en), ' + (j.tickets || []).length + ' ticket(s)).';
+    var tickets = j.tickets || [], tById = {};
+    tickets.forEach(function(t){ tById[t.id] = t; });
+    var el = q('jobui'); q('job').textContent = 'Opdracht van ' + (j.by || 'de app') + ': ' + j.changes.length + ' statuswijziging(en)' + (tickets.length ? ', ' + tickets.length + ' CMDASH-ticket(s)' : '') + '.';
     var h = '<ul>' + j.changes.map(function(c, i){
-      return '<li><label><input type="checkbox" data-i="' + i + '" checked> <b>' + c.name.replace(/</g, '&lt;') + '</b> (' + c.id + '): ' + c.from + ' → <b>' + c.to + '</b></label><span class="s" id="r' + i + '"></span></li>';
+      var t = tById[c.id];
+      return '<li><label><input type="checkbox" data-i="' + i + '" checked> <b>' + esc5(c.name) + '</b> (' + c.id + '): ' + c.from + ' → <b>' + c.to + '</b>' +
+        (c.suffix ? ' <span class="s">+ note "' + esc5(c.suffix.replace(/^[;,\s]+/, '')) + '"</span>' : '') + '</label>' +
+        (t ? '<label class="s" style="margin-left:22px"><input type="checkbox" data-tk="' + c.id + '" checked> ' + (t.action === 'vervolg' ? 'vervolgticket (' + esc5(t.key) + ' is gesloten)' : 'CMDASH-ticket aanmaken') + ', prioriteit ' + t.prio + '</label>' : '') +
+        '<span class="s" id="r' + i + '"></span></li>';
+    }).join('');
+    var lone = tickets.filter(function(t){ return !j.changes.some(function(c){ return c.id === t.id; }); });
+    h += lone.map(function(t, i){
+      return '<li><label><input type="checkbox" data-tk="' + t.id + '" checked> <b>' + esc5(t.name) + '</b> (' + t.id + '): ' + (t.action === 'vervolg' ? 'vervolgticket (' + esc5(t.key) + ' is gesloten)' : 'CMDASH-ticket aanmaken') + ', prioriteit ' + t.prio + '</label><span class="s" id="rt' + t.id + '"></span></li>';
     }).join('') + '</ul>' +
-      '<label class="s"><input type="checkbox" id="dry"> Proef: alleen controleren, niets opslaan</label>' +
-      '<button class="x go" id="ap">Doorvoeren (' + j.changes.length + ')</button>';
-    if ((j.tickets || []).length) h += '<h4 style="margin-top:12px">Tickets voorbereiden</h4><ul>' + j.tickets.map(function(t, i){
-      return '<li>' + t.name.replace(/</g, '&lt;') + ' (' + t.id + ') <button class="x" data-t="' + i + '">Voorbereiden</button><div class="s" id="t' + i + '"></div></li>';
-    }).join('') + '</ul>';
+      '<label class="s"><input type="checkbox" id="dry"> Proef: alleen controleren en invullen, niets opslaan of aanmaken</label>' +
+      '<button class="x go" id="ap">Doorvoeren</button>' +
+      (tickets.length ? '<div class="s">Tickets gaan via <i>Create Jira ticket</i> van SUC (badge en werklijst kloppen dan). Het ticketnummer komt achter de note.</div>' : '');
     el.innerHTML = h;
     q('ap').onclick = async function(){
       var dry = q('dry').checked, res = [];
       q('ap').disabled = true;
+      var doTicket = async function(id){
+        var cbt = el.querySelector('input[data-tk="' + id + '"]'); var t = tById[id];
+        if (!t || !cbt || !cbt.checked) return null;
+        try { return await createTicket(t, dry); } catch (e) { return {ok: false, msg: e.message}; }
+      };
       for (var i = 0; i < job.changes.length; i++) {
         var cb = el.querySelector('input[data-i="' + i + '"]'); var c = job.changes[i];
         if (!cb.checked) { res.push({id: c.id, to: c.to, ok: false, skipped: true, msg: 'niet aangevinkt'}); continue; }
         q('r' + i).textContent = ' …';
-        var r; try { r = await applyOne(c, dry); } catch (e) { r = {ok: false, msg: e.message}; }
-        r.id = c.id; r.to = c.to; res.push(r);
-        q('r' + i).className = r.ok ? 'ok' : 'bad'; q('r' + i).textContent = ' ' + (r.ok ? '✓ ' : '✗ ') + r.msg;
+        var tr = await doTicket(c.id);
+        if (tr) q('r' + i).textContent = ' ticket: ' + (tr.ok ? '✓ ' : '✗ ') + tr.msg + ' · status …';
+        var suffix = c.suffix || (tr && tr.ok && tr.key ? ', ' + tr.key : '');
+        var r; try { r = await applyOne(c, dry, suffix); } catch (e) { r = {ok: false, msg: e.message}; }
+        r.id = c.id; r.to = c.to; if (tr) r.ticket = tr; res.push(r);
+        q('r' + i).className = r.ok && (!tr || tr.ok) ? 'ok' : 'bad';
+        q('r' + i).textContent = (tr ? ' ticket: ' + (tr.ok ? '✓ ' : '✗ ') + tr.msg + ' ·' : '') + ' status: ' + (r.ok ? '✓ ' : '✗ ') + r.msg;
+      }
+      for (var k = 0; k < lone.length; k++) {
+        var t = lone[k], out = q('rt' + t.id);
+        out.textContent = ' …';
+        var tr2 = await doTicket(t.id);
+        if (!tr2) { out.textContent = ' niet aangevinkt'; continue; }
+        var r2 = {id: t.id, to: t.status, ok: tr2.ok, dry: tr2.dry, ticket: tr2, ticketOnly: true, msg: tr2.msg};
+        if (tr2.ok && tr2.key && !tr2.existed) {
+          var n2; try { n2 = await applyOne({id: t.id, from: t.status, to: t.status, keepNote: true}, dry, ', ' + tr2.key); } catch (e) { n2 = {ok: false, msg: e.message}; }
+          r2.msg += ' · note: ' + (n2.ok ? 'bijgewerkt' : n2.msg);
+        }
+        res.push(r2);
+        out.className = tr2.ok ? 'ok' : 'bad'; out.textContent = ' ' + (tr2.ok ? '✓ ' : '✗ ') + r2.msg;
       }
       var ok = res.filter(function(r){ return r.ok && !r.dry; }).length;
       var msg = {kind: 'suc-applied', v: V, dry: dry, at: new Date().toISOString(), results: res};
@@ -589,16 +715,15 @@ function sucCollector(){
       if (!sent) { var b = document.createElement('button'); b.className = 'x'; b.textContent = 'Kopieer resultaat'; b.onclick = function(){ copy(JSON.stringify(msg)); b.textContent = 'Gekopieerd'; }; el.appendChild(b); }
       q('ap').disabled = false;
     };
-    $$('button[data-t]', el).forEach(function(b){
-      b.onclick = async function(){ var i = +b.getAttribute('data-t'); q('t' + i).textContent = 'bezig…'; try { q('t' + i).textContent = await prepTicket(job.tickets[i]); } catch (e) { q('t' + i).textContent = 'Fout: ' + e.message; } };
-    });
   };
   q('jp').addEventListener('input', function(){
     try { var j = JSON.parse(q('jp').value); if (j && j.kind === 'suc-job') { showJob(j); q('jp').value = ''; } } catch (e) {}
   });
   window.addEventListener('message', function(e){
     if (e.source !== window.opener) return;
-    var d = e.data; if (d && d.kind === 'suc-job') { api.show(); showJob(d); }
+    var d = e.data; if (!d) return;
+    if (d.kind === 'suc-job') { api.show(); showJob(d); }
+    if (d.kind === 'suc-open') { api.show(); openShop(d.id, d.day); }
   });
 }
 
@@ -795,6 +920,9 @@ function ticketPlan(shop, m, toStatus){
   if (reasons.length) return {action: 'geen', reasons, pat, ex};
   if (shop.jira && !shop.jira.closed) return {action: 'comment', key: shop.jira.key, pat, ex};
   if (shop.jira && shop.jira.closed) return {action: 'vervolg', key: shop.jira.key, pat, ex};
+  // ticket buiten SUC om aangemaakt (alleen het nummer staat in de note): geen tweede ticket
+  const inNote = (shop.note || '').match(/\bCMDASH-\d+/);
+  if (inNote) return {action: 'comment', key: inNote[0], pat, ex, viaNote: true};
   return {action: 'nieuw', pat, ex};
 }
 
@@ -932,13 +1060,13 @@ function recheck(shop, m, today){
 /* ================================================================
    APP-STATE
    ================================================================ */
-let S = {data:null, dec:{}, applied:{}, hist:{}, settings:{name:''}};
+let S = {data:null, dec:{}, applied:{}, hist:{}, tix:{}, reported:{}, settings:{name:'', sheetUrl:''}};
 let VIEW = {step:1, filter:'attn', node:null, open:{}};
 let ITEMS = [];
-let sucWin = null, collectorReady = false;
+let sucWin = null, collectorReady = false, pendingOpen = null;
 
 function save(){ try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { try { localStorage.setItem(LS_KEY, JSON.stringify({...S, data:null})); } catch (_) {} } }
-function load(){ try { const s = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); if (s && s.data) S = {dec:{}, applied:{}, hist:{}, settings:{name:''}, ...s}; } catch (e) {} }
+function load(){ try { const s = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); if (s && s.data) S = {dec:{}, applied:{}, hist:{}, tix:{}, reported:{}, ...s, settings:{name:'', sheetUrl:'', ...(s.settings || {})}}; } catch (e) {} }
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $ = id => document.getElementById(id);
@@ -1009,7 +1137,7 @@ function itemKpi(it, to){
 function setStep(n){
   VIEW.step = n;
   document.querySelectorAll('.steps button').forEach(b => b.setAttribute('aria-current', String(+b.dataset.step === n)));
-  [1, 2, 3].forEach(i => $('step' + i).classList.toggle('hidden', i !== n));
+  [1, 2, 3, 4].forEach(i => $('step' + i).classList.toggle('hidden', i !== n));
   render(); window.scrollTo(0, 0);
 }
 
@@ -1018,6 +1146,7 @@ function render(){
   $('ver').textContent = ' v' + APP_VERSION;
   document.querySelector('.steps [data-step="2"]').disabled = !D;
   document.querySelector('.steps [data-step="3"]').disabled = !D;
+  document.querySelector('.steps [data-step="4"]').disabled = !D;
   if (D){
     const when = new Date(D.collectedAt);
     $('stamp').textContent = `${D.demo ? 'Voorbeelddata' : 'SUC Report'} · ${nlDate(D.days[0])} – ${nlDate(D.days[D.days.length - 1])} · opgehaald ${when.toLocaleString('nl-NL', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'})}`;
@@ -1025,9 +1154,11 @@ function render(){
   const open = ITEMS.filter(it => decOf(it).state === 'open' && it.ev.to).length;
   const appr = ITEMS.filter(it => isActive(it) && !S.applied[it.id]).length;
   $('cntOpen').textContent = open; $('cntApproved').textContent = appr;
+  $('cntReport').textContent = D ? reportItems().filter(r => !r.done).length : 0;
   renderImpact();
   if (VIEW.step === 2) renderReview();
   if (VIEW.step === 3) renderApply();
+  if (VIEW.step === 4) renderReport();
 }
 
 function renderImpact(){
@@ -1151,7 +1282,7 @@ function mailText(it){
   const lines = ex.map((p, i) => `${i + 1}. ${p.url || p.ext || p.pid}\n   Prijs in uw feed: ${eur(p.bes)} | Prijs op uw website: ${eur(p.shop)}`).join('\n');
   return `Beste ${shop.name},
 
-Uit steekproef op ${datum} is gebleken dat uw shopfeed (<feed-URL invullen>) prijzen bevat die niet overeenkomen met uw eigen website${m.priced ? `, bij ${m.priced - Math.round(m.ok || 0)} van de ${m.priced} gecontroleerde producten` : ''}.
+Uit een steekproef op ${datum} is gebleken dat uw shopfeed prijzen bevat die niet overeenkomen met uw eigen website${m.priced ? `, bij ${m.priced - Math.round(m.ok || 0)} van de ${m.priced} gecontroleerde producten` : ''}.
 
 Voorbeelden:
 ${lines}
@@ -1160,6 +1291,38 @@ Wilt u de prijzen in de feed laten aansluiten op de prijzen op uw website? Zo zi
 
 Met vriendelijke groet,
 Beslist.nl`;
+}
+
+/* Dag waarop je in SUC moet kijken: de dag van de ticketvoorbeelden, anders de laatste dag met afwijkingen, anders met samples */
+function exDay(it){
+  const days = S.data.days, c = d => it.shop.days?.[d];
+  const tp = finalTo(it) === 'Shop Issue' ? ticketPlan(it.shop, it.m, 'Shop Issue') : null;
+  if (tp && tp.ex && tp.ex[0]) return tp.ex[0].day;
+  return [...days].reverse().find(d => c(d) && (c(d).mm || c(d).inv)) || [...days].reverse().find(d => c(d) && c(d).n) || days[days.length - 1];
+}
+function dayLine(it){
+  const ex = exDay(it);
+  const btns = S.data.days.map(d => {
+    const c = it.shop.days?.[d];
+    const lbl = !c || !c.n ? 'geen samples' : `${c.n} samples${c.mm || c.inv ? `, ${c.mm + c.inv} afw.` : ''}`;
+    return `<button class="daybtn ${d === ex ? 'ex' : ''} ${!c || !c.n ? 'none' : ''}" data-act="opensuc" data-day="${d}" title="Open de shopdetails in de SUC Report op ${nlDate(d)}${d === ex ? ' (dag van de voorbeelden)' : ''}">${nlDate(d)} · ${lbl}</button>`;
+  }).join('');
+  return `<div class="days"><span>Bekijk in SUC:</span>${btns}</div>`;
+}
+/* Shop op een datum openen in het SUC-tabblad. Met de bladwijzer actief gaat dat direct; anders opent SUC (op vandaag) en
+   volgt de juiste dag zodra je de bladwijzer aanklikt. */
+function openSuc(id, day){
+  const msg = {kind:'suc-open', id, day};
+  pendingOpen = msg;
+  if (sucWin && !sucWin.closed){
+    try { sucWin.postMessage(msg, '*'); } catch (_) {}
+    try { sucWin.focus(); } catch (_) {}
+    toast(collectorReady ? `SUC opent de shop op ${nlDate(day)}.` : `Klik in het SUC-tabblad op de bladwijzer; daarna opent de shop op ${nlDate(day)}.`);
+    if (collectorReady) pendingOpen = null;
+    return;
+  }
+  sucWin = window.open(`${SUC_URL}?shop=${id}`, 'suc-report'); collectorReady = false;
+  toast(`SUC opent op vandaag. Klik op de bladwijzer om naar ${nlDate(day)} te gaan, of kies die datum zelf.`);
 }
 
 function card(it){
@@ -1200,6 +1363,7 @@ function card(it){
       <div class="reason">${esc((ev.why.filter(w => w.c === 'hit').pop() || {}).t || '')}${ev.hint ? ` · <i>${esc(ev.hint)}</i>` : ''}</div>
       <div class="metrics">${metricsHtml}</div>
       ${flags.length ? `<div class="flags">${flags.map(f => `<span class="chip ${f.c}">${esc(f.t)}</span>`).join('')}</div>` : ''}
+      ${dayLine(it)}
     </div><div class="acts">${acts}</div></div>
     ${open ? cardBody(it) : ''}
   </article>`;
@@ -1207,7 +1371,6 @@ function card(it){
 
 function cardBody(it){
   const {shop, m, ev} = it, d = decOf(it), to = finalTo(it), k = itemKpi(it, to);
-  const suc = `${SUC_URL}?shop=${it.id}`;
   const why = `<ul class="why">${ev.why.map(w => `<li class="${w.c}">${esc(w.t)}</li>`).join('')}</ul>`;
   const editable = !S.applied[it.id] && ev.to;
   let check = '';
@@ -1248,7 +1411,7 @@ function cardBody(it){
   return `<div class="cbody">
     <details><summary class="small"><b>Waarom dit voorstel</b></summary>${why}</details>
     ${check}${jiraNote}${edit}${tbl}${invTbl}${same}<details><summary class="small muted">Per dag</summary>${perDay}</details>
-    <div class="row small"><a href="${suc}" target="_blank" rel="noopener">Open in SUC Report ↗</a>${shop.jira ? `<a href="https://beslist.atlassian.net/browse/${esc(shop.jira.key)}" target="_blank" rel="noopener">${esc(shop.jira.key)} ↗</a>` : ''}${shop.reviewer ? `<span class="muted">laatste review: ${esc(shop.reviewer)}, ${esc(shop.lastReviewed)}</span>` : ''}</div>
+    <div class="row small"><button class="lnk" data-act="opensuc" data-day="${exDay(it)}">Open in SUC Report op ${nlDate(exDay(it))} ↗</button>${shop.jira ? `<a href="https://beslist.atlassian.net/browse/${esc(shop.jira.key)}" target="_blank" rel="noopener">${esc(shop.jira.key)} ↗</a>` : ''}${shop.reviewer ? `<span class="muted">laatste review: ${esc(shop.reviewer)}, ${esc(shop.lastReviewed)}</span>` : ''}</div>
   </div>`;
 }
 
@@ -1274,36 +1437,162 @@ function renderApply(){
   const todo = act.filter(it => !S.applied[it.id]);
   const done = act.filter(it => S.applied[it.id]);
   const changes = todo.filter(needsChange);
-  $('applyPanel').innerHTML = `<h2>Statuswijzigingen</h2>
-    ${changes.length ? `<div class="tbl"><table><thead><tr><th>Shop</th><th>Van → naar</th><th>Note</th><th>KPI</th></tr></thead><tbody>
-    ${changes.map(it => { const k = itemKpi(it); return `<tr><td>${esc(it.shop.name)} <span class="mono muted">${it.id}</span></td><td>${stPill(it.shop.status)} → ${stPill(finalTo(it))}</td><td class="small">${decOf(it).keepNote ? '<i class="muted">huidige note blijft</i>' : esc(finalNote(it))}</td><td class="small">${k ? `${k.dir} ${(k.pp > 0 ? '+' : '−') + Math.abs(k.pp).toFixed(2).replace('.', ',')} pp` : '–'}</td></tr>`; }).join('')}
+  const ntix = newTickets(act).length;
+  const nSend = changes.length + newTickets(act).filter(x => !changes.includes(x.it)).length;
+  $('applyPanel').innerHTML = `<h2>Statuswijzigingen${ntix ? ` en ${ntix} CMDASH-ticket(s)` : ''}</h2>
+    ${nSend ? `<div class="tbl"><table><thead><tr><th>Shop</th><th>Van → naar</th><th>Note</th><th>KPI</th></tr></thead><tbody>
+    ${act.filter(it => changes.includes(it) || newTickets([it]).length).map(it => { const k = itemKpi(it), tk = newTickets([it]).length; return `<tr><td>${esc(it.shop.name)} <span class="mono muted">${it.id}</span>${tk ? ' <span class="chip acc">+ ticket</span>' : ''}</td><td>${stPill(it.shop.status)} → ${stPill(finalTo(it))}</td><td class="small">${decOf(it).keepNote ? '<i class="muted">huidige note blijft</i>' : esc(finalNote(it))}${tk ? '<i class="muted">, + ticketnummer</i>' : ''}</td><td class="small">${k ? `${k.dir} ${(k.pp > 0 ? '+' : '−') + Math.abs(k.pp).toFixed(2).replace('.', ',')} pp` : '–'}</td></tr>`; }).join('')}
     </tbody></table></div>
-    <div class="row" style="margin-top:12px"><button class="btn primary" id="btnSend">Stuur naar SUC (${changes.length})</button><button class="btn" id="btnCopyJob">Kopieer opdracht</button>
+    <div class="row" style="margin-top:12px"><button class="btn primary" id="btnSend">Stuur naar SUC (${nSend})</button><button class="btn" id="btnCopyJob">Kopieer opdracht</button>
     <span class="small muted" id="sendState">${sucWin && !sucWin.closed ? (collectorReady ? 'SUC-paneel staat klaar.' : 'Klik in de SUC Report op de bladwijzer als het paneel nog niet open is.') : 'De SUC Report opent in een nieuw tabblad; klik daar op de bladwijzer.'}</span></div>
     <div class="row small" style="margin-top:10px"><label>Jouw naam (voor tickets): <input type="text" id="myName" value="${esc(S.settings.name)}" placeholder="voornaam" style="width:160px"></label></div>`
     : `<p class="muted">Nog niets om door te voeren. Geef in stap 2 akkoord op voorstellen.</p>`}
-    ${done.length ? `<h3>Al doorgevoerd (${done.length})</h3><p class="small muted">${done.map(it => esc(it.shop.name) + ' → ' + esc(S.applied[it.id].to)).join(' · ')}</p>` : ''}
+    ${done.length ? `<h3>Al doorgevoerd (${done.length})</h3><p class="small muted">${done.map(it => esc(it.shop.name) + ' → ' + esc(S.applied[it.id].to) + (S.tix[it.id] ? ` (${esc(S.tix[it.id])})` : '')).join(' · ')}</p>` : ''}
+    ${done.some(it => S.applied[it.id].to === NYR) ? `<div class="msg info">Shops op <i>not yet reported</i> meld je in stap 4 bij Dataedis. <button class="btn sm" data-goto="4">Naar stap 4</button></div>` : ''}
     <div id="applyMsg"></div>
     <h3>Resultaat terugzetten</h3><p class="small muted">Kwam het resultaat niet vanzelf terug? Klik in het SUC-paneel op <i>Kopieer resultaat</i> en plak hier.</p>
     <textarea id="pasteResult" rows="2" placeholder="Plak resultaat…"></textarea>`;
 
   const tix = act.map(it => ({it, j: jiraFor(it)})).filter(x => x.j);
   $('jiraPanel').innerHTML = `<h2>Jira-tickets en comments</h2>
-    ${tix.length ? `<p class="small">Maak nieuwe tickets bij voorkeur via <b>Create Jira ticket</b> in SUC: dan staat de Jira-badge goed. In het SUC-paneel zet <i>Voorbereiden</i> de shop open met subject <i>Verkeerde prijzen in de feed</i> en de voorbeelden aangevinkt; aanmaken doe je zelf. De tekst hieronder is voor controle of voor een comment.</p>
+    ${tix.length ? `<p class="small"><b>Nieuwe tickets en vervolgtickets</b> maakt het SUC-paneel bij <i>Doorvoeren</i> in één keer aan, via de knop <i>Create Jira ticket</i> van SUC (subject <i>Verkeerde prijzen in de feed</i>, de voorbeelden, prioriteit uit het patroon en de concept-mail onderaan). Het ticketnummer komt achter de note. Met <i>Proef</i> zie je het ingevulde ticket zonder het aan te maken. <b>Comments</b> op een open ticket plaats je zelf met de tekst hieronder.</p>
     ${tix.map(({it, j}) => `<div style="margin-top:12px"><div class="row" style="justify-content:space-between"><b>${esc(it.shop.name)} <span class="mono muted">${it.id}</span></b>
       <span><span class="chip acc">${({nieuw:'nieuw ticket', vervolg:'vervolg op ' + j.key, comment:'comment op ' + j.key, opgelost:'opgelost-comment op ' + j.key})[j.action]}</span>${j.pat && j.pat.prio ? ` <span class="chip">prioriteit ${j.pat.prio}</span>` : ''}
-      <button class="btn sm" data-copy="${it.id}">Kopieer tekst</button></span></div>
+      ${S.tix[it.id] ? `<a class="chip ok" href="https://beslist.atlassian.net/browse/${esc(S.tix[it.id])}" target="_blank" rel="noopener">${esc(S.tix[it.id])} aangemaakt</a>` : ''}<button class="btn sm" data-copy="${it.id}">Kopieer tekst</button></span></div>
       <pre class="ticket">${esc(ticketText(it, j))}</pre></div>`).join('')}`
     : `<p class="muted">Geen tickets of comments nodig bij de huidige besluiten.</p>`}`;
+}
+
+const PRIO_JIRA = {Hoog:'High', Midden:'Medium', Laag:'Low'};
+/* nieuwe tickets en vervolgtickets: die maakt het SUC-paneel aan bij Doorvoeren */
+function newTickets(items){
+  return items.map(it => ({it, j: jiraFor(it)})).filter(x => x.j && (x.j.action === 'nieuw' || x.j.action === 'vervolg') && !S.tix[x.it.id]);
+}
+function sendJob(job, stateEl){
+  copyText(JSON.stringify(job));
+  if (!sucWin || sucWin.closed){ sucWin = window.open(SUC_URL, 'suc-report'); collectorReady = false; }
+  try { sucWin.postMessage(job, '*'); } catch (_) {}
+  if (stateEl) stateEl.textContent = collectorReady ? 'Verstuurd. Controleer de lijst in het SUC-paneel en klik daar op Doorvoeren.' : 'Opdracht staat ook op je klembord. Open het SUC-paneel (bladwijzer) en plak hem daar als hij niet vanzelf verschijnt.';
+  const iv = setInterval(() => { if (collectorReady && sucWin && !sucWin.closed){ try { sucWin.postMessage(job, '*'); } catch (_) {} clearInterval(iv); } }, 1500);
+  setTimeout(() => clearInterval(iv), 120000);
 }
 
 function buildJob(){
   const act = ITEMS.filter(it => isActive(it) && finalTo(it) && !S.applied[it.id]);
   const changes = act.filter(needsChange).map(it => ({
     id: it.id, name: it.shop.name, from: it.shop.status, to: finalTo(it), note: decOf(it).keepNote ? '' : finalNote(it), keepNote: !!decOf(it).keepNote}));
-  const tickets = act.map(it => ({it, j: jiraFor(it)})).filter(x => x.j && (x.j.action === 'nieuw' || x.j.action === 'vervolg')).map(({it, j}) => ({
-    id: it.id, name: it.shop.name, day: (j.ex[0] || {}).day, pids: j.ex.filter(p => p.day === (j.ex[0] || {}).day).map(p => p.pid)}));
+  const tickets = newTickets(act).map(({it, j}) => ({
+    id: it.id, name: it.shop.name, action: j.action, key: j.key || null, status: finalTo(it), prio: PRIO_JIRA[j.pat && j.pat.prio] || 'High',
+    day: (j.ex[0] || {}).day, pids: j.ex.filter(p => p.day === (j.ex[0] || {}).day).map(p => p.pid),
+    extra: [j.action === 'vervolg' && j.key ? `Vervolg op ${j.key}.` : '', j.pat && j.pat.text ? j.pat.text + '.' : ''].filter(Boolean).join(' '),
+    mail: mailText(it)}));
   return {kind:'suc-job', v: APP_VERSION, by: S.settings.name || 'de app', createdAt: new Date().toISOString(), changes, tickets};
+}
+
+/* ================================================================
+   STAP 4 — MELDEN BIJ DATAEDIS (Dataedis-sheet)
+   Kolommen van de sheet: Status | Shopname | Shop URL | Issue | Category | Added by | Added date | Processed by | Finished date | Remarks
+   ================================================================ */
+const SHEET_CATS = ['Fetch issue', 'Price mismatch', 'Inventory mismatch', 'Variant Issue', 'Timing issue', 'unknown'];
+const RULE_SHEET_CAT = {N1:'Variant Issue', N3:'Fetch issue', H3:'Fetch issue', N4:'Inventory mismatch', N5:'Price mismatch', H2:'Price mismatch'};
+
+/* alleen shops die de gebruiker in deze ronde (via de app) op not yet reported heeft gezet */
+function reportItems(){
+  if (!S.data) return [];
+  return ITEMS.filter(it => (S.applied[it.id] && S.applied[it.id].to === NYR) || S.reported[it.id]).map(it => ({it, done: !!(S.reported[it.id] && S.reported[it.id].done), sent: !!(S.reported[it.id] && S.reported[it.id].sentAt)}));
+}
+function sheetCat(it){
+  if (RULE_SHEET_CAT[it.ev.rule] && finalTo(it) === it.ev.to) return RULE_SHEET_CAT[it.ev.rule];
+  const f = findings(it).map(x => x.cat);
+  if (it.m.n >= 3 && it.m.fetch < T.fetchLow) return 'Fetch issue';
+  if (f.includes('voorraad')) return 'Inventory mismatch';
+  if (f.includes('prijs-verdacht') || f.includes('prijs-echt')) return 'Price mismatch';
+  if (f.includes('timing')) return 'Timing issue';
+  return 'unknown';
+}
+const enEur = x => x == null ? '–' : x.toFixed(2).replace('.', ',');
+function sheetDefaults(it, cat){
+  const {m, shop} = it, days = S.data.days, per = `${ddmm(days[0])} – ${ddmm(days[days.length - 1])}`;
+  const sus = m.pairs.filter(p => p.k === 'verdacht'), any = m.pairs.filter(p => p.k !== 'timing' && p.url);
+  let url = '', issue = '';
+  if (cat === 'Fetch issue'){
+    url = shop.errUrl ? shop.errUrl.url : (any[0] || {}).url || '';
+    const top = Object.entries(Object.values(shop.days || {}).reduce((a, c) => { for (const [k, v] of Object.entries(c.errs || {})) a[k] = (a[k] || 0) + v; return a; }, {})).sort((a, b) => b[1] - a[1])[0];
+    issue = `${pct(m.fetch, 0)} fetch rate - ${top ? `${top[0]} on ${top[1]} of ${m.n} checked products` : 'product pages cannot be read'} (${per})`;
+  } else if (cat === 'Variant Issue'){
+    const su = (it.ev.sameUrl || shop.same || [])[0];
+    url = su ? su.url : (any[0] || {}).url || '';
+    issue = su ? `Variant issue - ${su.exts.length} variants share one URL, the price of another variant is scraped (${per})` : 'Variant issue - variants share one URL, the price of another variant is scraped';
+  } else if (cat === 'Inventory mismatch'){
+    const r = m.invRows.find(x => x.url) || {};
+    url = r.url || '';
+    issue = `Product is in stock - scraped as Out of Stock (${per}: ${m.inv} of ${m.fetched} checked products Inventory MISMATCH)`;
+  } else if (cat === 'Price mismatch'){
+    const p = (sus[0] || any[0]) || {};
+    url = p.url || '';
+    issue = `Wrong price is being scraped. Scraped ${enEur(p.shop)}, Beslist price ${enEur(p.bes)} (${per}: ${m.mm} of ${m.priced} prices mismatch${sus.length ? `, ${sus.length} off by factor > 3` : ''})`;
+  } else if (cat === 'Timing issue'){
+    const p = m.pairs.find(x => x.k === 'timing' && x.url) || {};
+    url = p.url || '';
+    issue = `Timing issue - ${m.tim} mismatches where the Beslist price was outdated at the moment of checking (${per})`;
+  } else {
+    url = (any[0] || {}).url || shop.errUrl?.url || '';
+    issue = finalNote(it).replace(/^\d{2}-\d{2}:\s*/, '');
+  }
+  return {url, issue, remarks: finalNote(it)};
+}
+function repRow(it){
+  const r = S.reported[it.id] || {};
+  const cat = r.cat || sheetCat(it), def = sheetDefaults(it, cat);
+  return {cat, url: r.url ?? def.url, issue: r.issue ?? def.issue, remarks: r.remarks ?? def.remarks, pick: r.pick ?? true};
+}
+const cell = v => String(v ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+function sheetLines(rows){
+  const today = new Date().toISOString().slice(0, 10), by = S.settings.name || '';
+  return rows.map(({it, r}) => ['Added', `${it.shop.name} (${it.id})`, r.url, r.issue, r.cat, by, today, '', '', r.remarks].map(cell).join('\t')).join('\n');
+}
+function renderReport(){
+  const list = reportItems(), el = $('reportPanel');
+  if (!list.length){ el.innerHTML = `<p class="muted">Nog niets te melden. Shops verschijnen hier zodra je ze in stap 3 op <i>not yet reported</i> hebt doorgevoerd.</p>`; return; }
+  const open = list.filter(x => !x.done);
+  const rows = open.map(x => ({it: x.it, r: repRow(x.it)}));
+  const picked = rows.filter(x => x.r.pick);
+  const sheet = S.settings.sheetUrl;
+  el.innerHTML = `
+    <div class="row small" style="margin-bottom:10px; flex-wrap:wrap; gap:10px">
+      <label>Jouw naam (Added by): <input type="text" id="myName4" value="${esc(S.settings.name)}" placeholder="voornaam" style="width:140px"></label>
+      <label>Link naar de Dataedis-sheet: <input type="text" id="sheetUrl" value="${esc(sheet)}" placeholder="plak de link één keer" style="width:280px"></label>
+      ${sheet ? `<a href="${esc(sheet)}" target="_blank" rel="noopener">Open Dataedis-sheet ↗</a>` : ''}
+    </div>
+    ${open.length ? `<div class="tbl"><table class="rep"><colgroup><col style="width:28px"><col style="width:16%"><col style="width:130px"><col style="width:20%"><col style="width:34%"><col></colgroup><thead><tr><th></th><th>Shop</th><th>Category</th><th>Shop URL (voorbeeld)</th><th>Issue (Engels, voor Dataedis)</th><th>Remarks</th></tr></thead><tbody>
+      ${rows.map(({it, r}) => `<tr data-rid="${it.id}">
+        <td><input type="checkbox" data-r="pick" ${r.pick ? 'checked' : ''}></td>
+        <td><b>${esc(it.shop.name)}</b> <span class="mono muted">${it.id}</span><div class="small muted">${it.ev.rule} · ${S.reported[it.id] && S.reported[it.id].sentAt ? 'opdracht verstuurd, wacht op SUC' : 'nog niet gemeld'}</div>
+          <button class="lnk small" data-r="open" data-day="${exDay(it)}">bekijk in SUC (${nlDate(exDay(it))})</button></td>
+        <td><select data-r="cat">${SHEET_CATS.map(c => `<option ${c === r.cat ? 'selected' : ''}>${c}</option>`).join('')}</select></td>
+        <td><input type="text" data-r="url" value="${esc(r.url)}" placeholder="product-URL waar het misgaat">${r.url ? ` <a class="small" href="${esc(r.url)}" target="_blank" rel="noopener">open ↗</a>` : ''}</td>
+        <td><textarea data-r="issue" rows="4">${esc(r.issue)}</textarea></td>
+        <td><textarea data-r="remarks" rows="4">${esc(r.remarks)}</textarea></td></tr>`).join('')}
+    </tbody></table></div>
+    <ol class="small" style="margin:12px 0 0 18px">
+      <li><button class="btn sm primary" id="btnCopySheet" ${picked.length ? '' : 'disabled'}>Kopieer ${picked.length} regel(s) voor de sheet</button>
+        Plak in de sheet in kolom A van de eerste lege regel (Ctrl+V). Status <i>Added</i> en de datum staan er al in.</li>
+      <li style="margin-top:8px"><button class="btn sm ok" id="btnReported" ${picked.length ? '' : 'disabled'}>Staat in de sheet: zet ${picked.length} shop(s) op Dataedis Issue</button>
+        Het SUC-paneel zet de status om en vult de note aan met <i>gemeld in Dataedis-sheet</i>. <span class="small muted" id="repState"></span></li>
+    </ol>` : ''}
+    ${list.some(x => x.done) ? `<h3>Gemeld en op Dataedis Issue (${list.filter(x => x.done).length})</h3><p class="small muted">${list.filter(x => x.done).map(x => esc(x.it.shop.name) + ' · ' + esc(S.reported[x.it.id].cat)).join(' · ')}</p>` : ''}`;
+}
+function repStore(id, patch){
+  const it = ITEMS.find(x => x.id === id), cur = S.reported[id] || {};
+  const base = repRow(it);
+  if (patch.cat && patch.cat !== base.cat){ const d = sheetDefaults(it, patch.cat); Object.assign(patch, {url: d.url, issue: d.issue}); }
+  S.reported[id] = {...base, ...cur, ...patch};
+}
+function buildReportJob(){
+  const today = ddmm(new Date().toISOString().slice(0, 10));
+  const rows = reportItems().filter(x => !x.done).map(x => ({it: x.it, r: repRow(x.it)})).filter(x => x.r.pick);
+  const changes = rows.map(({it, r}) => ({id: it.id, name: it.shop.name, from: NYR, to: 'Dataedis Issue', keepNote: true, suffix: `; ${today}: gemeld in Dataedis-sheet (${r.cat})`}));
+  return {job: {kind:'suc-job', v: APP_VERSION, by: S.settings.name || 'de app', createdAt: new Date().toISOString(), changes, tickets: []}, rows};
 }
 
 /* ================================================================
@@ -1323,7 +1612,7 @@ function acceptData(d, how){
         S.hist[it.id] = {day, to: ap ? ap.to : finalTo(it), label: ap ? 'doorgevoerd in SUC' : d.state === 'skipped' ? 'overgeslagen' : 'akkoord maar niet doorgevoerd'};
       });
     }
-    S.dec = {}; S.applied = {};
+    S.dec = {}; S.applied = {}; S.tix = {}; S.reported = {};
   }
   S.data = d; save(); buildItems();
   const v = d.v && d.v !== APP_VERSION && !d.demo ? `<div class="msg warn">Let op: de bladwijzer is versie ${esc(d.v)}, de app ${APP_VERSION}. Sleep de bladwijzer opnieuw.</div>` : '';
@@ -1334,18 +1623,30 @@ function acceptData(d, how){
 function acceptApplied(r){
   if (!r || r.kind !== 'suc-applied') return;
   if (r.dry){ toast('Proef ontvangen: er is niets opgeslagen.'); showApplyMsg(r); return; }
-  (r.results || []).forEach(x => { if (x.ok && !x.dry) S.applied[x.id] = {to: x.to, at: r.at}; });
+  (r.results || []).forEach(x => {
+    if (x.ticket && x.ticket.ok && x.ticket.key && !x.ticket.dry) S.tix[x.id] = x.ticket.key;
+    if (x.ok && !x.dry && !x.ticketOnly){
+      const prev = S.applied[x.id];
+      S.applied[x.id] = {to: x.to, at: r.at, from: prev ? prev.from || prev.to : undefined};
+      if (S.reported[x.id] && x.to === 'Dataedis Issue') S.reported[x.id].done = r.at;
+    }
+  });
   save(); render(); showApplyMsg(r);
 }
 function showApplyMsg(r){
   const el = $('applyMsg'); if (!el) return;
   const ok = r.results.filter(x => x.ok), bad = r.results.filter(x => !x.ok && !x.skipped);
-  el.innerHTML = `<div class="msg ${bad.length ? 'warn' : 'ok'}">${r.dry ? 'Proef' : 'Doorgevoerd'}: ${ok.length} gelukt${bad.length ? `, ${bad.length} niet: ${bad.map(x => esc(x.id + ' (' + x.msg + ')')).join('; ')}` : ''}.</div>`;
+  const tk = r.results.filter(x => x.ticket);
+  const tkTxt = tk.length ? ` Tickets: ${tk.map(x => esc(x.id + ': ' + (x.ticket.ok ? (x.ticket.key || x.ticket.msg) : '✗ ' + x.ticket.msg))).join('; ')}.` : '';
+  el.innerHTML = `<div class="msg ${bad.length || tk.some(x => !x.ticket.ok) ? 'warn' : 'ok'}">${r.dry ? 'Proef' : 'Doorgevoerd'}: ${ok.length} gelukt${bad.length ? `, ${bad.length} niet: ${bad.map(x => esc(x.id + ' (' + x.msg + ')')).join('; ')}` : ''}.${tkTxt}</div>`;
 }
 
 window.addEventListener('message', e => {
   const d = e.data; if (!d || typeof d !== 'object') return;
-  if (d.kind === 'suc-hello'){ collectorReady = true; const s = $('sendState'); if (s) s.textContent = 'SUC-paneel staat klaar.'; }
+  if (d.kind === 'suc-hello'){
+    collectorReady = true; const s = $('sendState'); if (s) s.textContent = 'SUC-paneel staat klaar.';
+    if (pendingOpen && sucWin && !sucWin.closed){ const m = pendingOpen; pendingOpen = null; setTimeout(() => { try { sucWin.postMessage(m, '*'); } catch (_) {} }, 400); }
+  }
   if (d.kind === 'suc-data') acceptData(d, 'Ontvangen uit de SUC Report');
   if (d.kind === 'suc-applied') acceptApplied(d);
 });
@@ -1422,7 +1723,8 @@ function init(){
       case 'allinv': VIEW.open[id + ':inv'] = !VIEW.open[id + ':inv']; break;
       case 'addnote': d.note = addNotePhrase(finalNote(it), a.dataset.text); break;
       case 'keep': d.keepNote = a.checked; break;
-      case 'mail': copyText(mailText(it)).then(ok => toast(ok ? 'Concept-mail gekopieerd. Vul de feed-URL in.' : 'Kopiëren mislukt.')); return;
+      case 'mail': copyText(mailText(it)).then(ok => toast(ok ? 'Concept-mail gekopieerd.' : 'Kopiëren mislukt.')); return;
+      case 'opensuc': openSuc(id, a.dataset.day); return;
       default: return;
     }
     save(); render();
@@ -1434,15 +1736,7 @@ function init(){
     if (a.dataset.act === 'note'){ d.note = a.value; save(); }
   });
   $('step3').addEventListener('click', async e => {
-    if (e.target.id === 'btnSend'){
-      const job = buildJob();
-      await copyText(JSON.stringify(job));
-      if (!sucWin || sucWin.closed){ sucWin = window.open(SUC_URL, 'suc-report'); collectorReady = false; }
-      try { sucWin.postMessage(job, '*'); } catch (_) {}
-      $('sendState').textContent = collectorReady ? 'Verstuurd. Controleer de lijst in het SUC-paneel en klik daar op Doorvoeren.' : 'Opdracht staat ook op je klembord. Open het SUC-paneel (bladwijzer) en plak hem daar als hij niet vanzelf verschijnt.';
-      const iv = setInterval(() => { if (collectorReady && sucWin && !sucWin.closed){ try { sucWin.postMessage(job, '*'); } catch (_) {} clearInterval(iv); } }, 1500);
-      setTimeout(() => clearInterval(iv), 120000);
-    }
+    if (e.target.id === 'btnSend') sendJob(buildJob(), $('sendState'));
     if (e.target.id === 'btnCopyJob') toast(await copyText(JSON.stringify(buildJob())) ? 'Opdracht gekopieerd. Plak in het SUC-paneel.' : 'Kopiëren mislukt.');
     const c = e.target.closest('[data-copy]');
     if (c){ const it = ITEMS.find(x => x.id === c.dataset.copy); toast(await copyText(ticketText(it, jiraFor(it))) ? 'Tekst gekopieerd.' : 'Kopiëren mislukt.'); }
@@ -1452,6 +1746,31 @@ function init(){
     if (e.target.id === 'pasteResult'){ try { acceptApplied(JSON.parse(e.target.value)); e.target.value = ''; } catch (_) {} }
   });
   $('step3').addEventListener('change', e => { if (e.target.id === 'myName') renderApply(); });
+  document.addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) setStep(+g.dataset.goto); });
+  $('step4').addEventListener('change', e => {
+    if (e.target.id === 'myName4'){ S.settings.name = e.target.value; save(); return; }
+    if (e.target.id === 'sheetUrl'){ S.settings.sheetUrl = e.target.value.trim(); save(); renderReport(); return; }
+    const f = e.target.closest('[data-r]'), tr = e.target.closest('[data-rid]'); if (!f || !tr) return;
+    const k = f.dataset.r, id = tr.dataset.rid;
+    if (k === 'pick') repStore(id, {pick: f.checked});
+    else if (['cat', 'url', 'issue', 'remarks'].includes(k)) repStore(id, {[k]: f.value});
+    save(); render();
+  });
+  $('step4').addEventListener('click', async e => {
+    const o = e.target.closest('[data-r="open"]'); if (o){ openSuc(o.closest('[data-rid]').dataset.rid, o.dataset.day); return; }
+    if (e.target.id === 'btnCopySheet'){
+      const rows = reportItems().filter(x => !x.done).map(x => ({it: x.it, r: repRow(x.it)})).filter(x => x.r.pick);
+      if (!S.settings.name) toast('Tip: vul je naam in voor de kolom Added by.');
+      toast(await copyText(sheetLines(rows)) ? `${rows.length} regel(s) gekopieerd. Plak ze in kolom A van de eerste lege regel.` : 'Kopiëren mislukt.');
+      return;
+    }
+    if (e.target.id === 'btnReported'){
+      const {job, rows} = buildReportJob();
+      rows.forEach(({it, r}) => { S.reported[it.id] = {...r, sentAt: new Date().toISOString()}; });
+      save(); render();
+      sendJob(job, $('repState'));
+    }
+  });
 
   if (S.data){ buildItems(); $('recvMsg').innerHTML = `<div class="msg info">Vorige sessie hersteld. Haal nieuwe data op voor een actuele stand.</div>`; setStep(2); }
   else render();
