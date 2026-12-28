@@ -7,7 +7,10 @@ Jij beslist; na akkoord zet de app de statussen in de SUC Report.
 
 Nodig: Windows 10/11, een login voor de [SUC Report](https://backendtools.aks.beslist.nl/sucreport)
 met rechten voor *Bulk status* en *Create Jira ticket*, toegang tot Jira-project **CMDASH**
-en de link naar de **Dataedis-sheet** (vraag die aan de collega die je de app gaf).
+en de **Dataedis-sheet**.
+
+> **Link naar de Dataedis-sheet:** die staat bewust niet op GitHub. Vraag de link en
+> schrijfrechten aan de collega die je de app gaf, en plak de link één keer in de app bij stap 4.
 
 1. Open [`start.bat`](https://github.com/DanielvanWessel/SUC-suc-beslisboom/blob/main/start.bat)
    en klik op *Download raw file*. Alleen dit bestand is nodig.
