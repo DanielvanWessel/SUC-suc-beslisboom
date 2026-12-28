@@ -26,6 +26,10 @@ button{font:inherit; cursor:pointer}
 .muted{color:var(--muted)}
 .small{font-size:.85rem}
 .hidden{display:none !important}
+.pcbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:-4px 0 12px;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.pcbar .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);display:inline-block}
+.pcbar .dot.on{background:var(--ok)} .pcbar .dot.off{background:var(--warn)}
+.pc-dataedis{color:var(--warn);font-weight:500} .pc-shop{color:var(--bad);font-weight:500} .pc-muted{color:var(--muted)}
 
 /* top */
 header.top{position:sticky; top:0; z-index:20; background:var(--surface); border-bottom:1px solid var(--line)}
@@ -201,6 +205,7 @@ pre.ticket{white-space:pre-wrap; background:var(--neutral-soft); border-radius:6
   <section id="step2" class="hidden">
     <h1>Voorstellen beoordelen</h1>
     <p class="lede" id="lede2"></p>
+    <div class="pcbar small" id="pcBar"></div>
     <div class="filters" id="filters"></div>
     <div id="cards"></div>
     <div class="panel" style="padding:12px 14px; margin-top:16px">
@@ -267,9 +272,12 @@ pre.ticket{white-space:pre-wrap; background:var(--neutral-soft); border-radius:6
   <p class="small muted">De regels komen uit de SUC-reviewronde van november 2026 (beslisladder N0–N8, hercontrole en ticketregels). Vragen of een regel die niet klopt: meld het bij de beheerder van deze app.</p>
 </div></div>
 
+<script src="pc-token.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.4.0';
+/* Versie van de bladwijzer (sucCollector). Alleen ophogen als sucCollector verandert: dan moeten gebruikers de bladwijzer opnieuw slepen. */
+const BM_VERSION = '1.3.1';
 const SUC_URL = 'https://backendtools.aks.beslist.nl/sucreport';
 const LS_KEY = 'sucbb:v1';
 
@@ -745,6 +753,7 @@ const RULES = {
   N3: {t:'Fetch < 30%', d:'Dataedis kan de meeste pagina\'s niet openen of uitlezen (blokkade, proxyfout, geen productpagina).'},
   N4: {t:'Voorraad ≥ 80%', d:'Bijna alles staat als "niet op voorraad". Meestal leest Dataedis de voorraad verkeerd. Geen controle nodig: direct Dataedis issue - not yet reported.'},
   N5: {t:'Verdachte uitlezing', d:'De meeste afwijkingen zijn een factor > 3. Dataedis leest waarschijnlijk een ander bedrag uit (stukprijs, onzinbedrag).'},
+  P1: {t:'Paginacheck: Dataedis leest verkeerd', d:'De app heeft de productpagina\'s zelf geopend. De productdata op de pagina (JSON-LD, meta-tags, variantdata) toont de Beslist-prijs, maar Dataedis las een ander bedrag. De fout ligt bij Dataedis: not yet reported, zonder handmatige controle.'},
   N6: {t:'Alleen timing', d:'Alle afwijkingen zijn timing: de feed was al goed, Beslist toonde nog een oude prijs.'},
   N7: {t:'Prijs ≤ 93%', d:'Echte verschillen tussen de prijs op Beslist en op de site. Shop Issue, en bij genoeg voorbeelden een CMDASH-ticket.'},
   N8: {t:'Prijs > 93%', d:'De prijzen kloppen, op minstens 10 gemeten prijzen. Status OK.'},
@@ -760,10 +769,11 @@ const RULES = {
   H9: {t:'Not yet reported: hersteld', d:'Geen variantprobleem en de metingen zijn goed. Terug naar OK.'},
   H10:{t:'Not yet reported > 14 dagen', d:'Deze status is een wachtkamer. Meld de shop bij Dataedis en zet hem op Dataedis Issue.'},
   H11:{t:'Beslist Issue > 30 dagen', d:'Is de interne oorzaak opgelost? Dan opnieuw door de beslisboom.'},
-  H12:{t:'Tussenstatus > 14 dagen', d:'Recheck, Research of Ignore staat al lang. Opnieuw door de beslisboom.'}
+  H12:{t:'Tussenstatus > 14 dagen', d:'Recheck, Research of Ignore staat al lang. Opnieuw door de beslisboom.'},
+  H13:{t:'Paginacheck: Dataedis leest verkeerd', d:'Status OK of Shop Issue met prijsafwijkingen, maar de productpagina toont de Beslist-prijs. Dataedis leest verkeerd: not yet reported, en dus geen ticket naar de shop.'}
 };
-const NEW_ORDER = ['N0','N1','N2','N3','N4','N5','N6','N7','N8','N9'];
-const HER_ORDER = ['H1','H2','H3','H4','H5','H6','H7','H8','H9','H10','H11','H12'];
+const NEW_ORDER = ['N0','N1','N2','N3','N4','N5','P1','N6','N7','N8','N9'];
+const HER_ORDER = ['H1','H2','H3','H4','H5','H6','H7','H8','H9','H10','H11','H12','H13'];
 
 function kind(p){
   const s = p.shop ?? 0, b = p.bes ?? 0, diff = Math.abs(s - b), ratio = b ? s / b : 0;
@@ -842,7 +852,7 @@ function notePhrases(it, note){
   return (rel.length ? rel : NOTE_PHRASES).filter(p => !note.includes(p.t));
 }
 /* welke bevinding de hoofdregel al dekt (die staat al in de note) */
-const RULE_CAT = {N3:'fetch', H3:'fetch', N4:'voorraad', N5:'prijs-verdacht', H2:'prijs-verdacht', N6:'timing', N7:'prijs-echt', H1:'prijs-echt', H8:'prijs-echt'};
+const RULE_CAT = {N3:'fetch', H3:'fetch', N4:'voorraad', N5:'prijs-verdacht', H2:'prijs-verdacht', N6:'timing', N7:'prijs-echt', H1:'prijs-echt', H8:'prijs-echt', P1:'prijs-verdacht', H13:'prijs-verdacht'};
 
 function pct(x, d = 1){ return x == null ? '–' : (x * 100).toFixed(d).replace('.', ',') + '%'; }
 function eur(x){ return x == null ? '–' : '€' + x.toFixed(2).replace('.', ','); }
@@ -892,7 +902,7 @@ function suspectHint(pairs){
 
 function examples(m){
   // Altijd de meest recente voorbeelden, en bij voorkeur producten die nog in de feed staan
-  let f = m.pairs.filter(p => p.k === 'echt' || p.k === 'afronding');
+  let f = m.pairs.filter(p => (p.k === 'echt' || p.k === 'afronding') && !pcIsDataedis(p));
   const live = f.filter(p => !p.notFound);
   if (live.length) f = live;
   const byDay = {}; f.forEach(p => (byDay[p.day] = byDay[p.day] || {})[p.pid] = 1);
@@ -1065,10 +1075,325 @@ function recheck(shop, m, today){
   return null;
 }
 
+/* PC-CORE-START
+   Paginacheck: welke prijs staat er echt op de productpagina van de shop?
+   We lezen alleen de gestructureerde productdata die de shop zelf in de HTML zet (JSON-LD, meta-tags, microdata,
+   WooCommerce-/Shopify-variantdata). Dat is de prijs voor Google en andere zoekmachines, en meestal ook de prijs
+   die de bezoeker ziet. Daarna vergelijken we met wat Dataedis las en wat Beslist toonde. */
+function pcNum(v){
+  if (v == null) return null;
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  let s = String(v).replace(/[€\s\u00a0]/g, '');
+  if (!s) return null;
+  if (s.includes(',') && s.includes('.')) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  else if (s.includes(',')) s = /,\d{3}$/.test(s) && !/,\d{1,2}$/.test(s) ? s.replace(/,/g, '') : s.replace(',', '.');
+  const x = parseFloat(s.replace(/[^\d.\-]/g, ''));
+  return isNaN(x) ? null : x;
+}
+function pcUnesc(s){
+  return String(s).replace(/&quot;/g, '"').replace(/&#0?34;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+function pcWalkLd(o, out, depth){
+  if (depth > 14 || o == null) return;
+  if (Array.isArray(o)){ o.forEach(x => pcWalkLd(x, out, depth + 1)); return; }
+  if (typeof o !== 'object') return;
+  const t = [].concat(o['@type'] || []).join(' ');
+  if (/Offer/.test(t) || 'price' in o || 'lowPrice' in o){
+    for (const k of ['price', 'lowPrice', 'highPrice']){
+      if (k in o){ const v = pcNum(o[k]); if (v != null) out.push({src: /Aggregate/.test(t) ? 'ld-agg' : 'ld', key: k, v, url: String(o.url || ''), sku: String(o.sku || '')}); }
+    }
+    for (const p of [].concat(o.priceSpecification || [])){
+      if (p && typeof p === 'object' && 'price' in p){
+        const v = pcNum(p.price), pt = String(p.priceType || '');
+        if (v != null) out.push({src: 'ld-spec', key: /Strikethrough|ListPrice|MSRP/i.test(pt) ? 'van' : 'price', v, url: '', sku: ''});
+      }
+    }
+  }
+  for (const [k, v] of Object.entries(o)) if (v && typeof v === 'object' && k !== 'priceSpecification') pcWalkLd(v, out, depth + 1);
+}
+function pcExtract(html, url){
+  const c = [];
+  const ldRe = /<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi;
+  let m;
+  while ((m = ldRe.exec(html))){
+    const raw = m[1].trim().replace(/^<!\[CDATA\[|\]\]>$/g, '');
+    let j = null;
+    try { j = JSON.parse(raw); } catch (_) { try { j = JSON.parse(pcUnesc(raw)); } catch (__) { try { j = JSON.parse(raw.replace(/[\u0000-\u001f]+/g, ' ')); } catch (___) {} } }
+    if (j) pcWalkLd(j, c, 0);
+  }
+  const metaRe = /<meta\b[^>]*>/gi;
+  while ((m = metaRe.exec(html))){
+    const tag = m[0], name = (tag.match(/\b(?:property|name|itemprop)\s*=\s*["']([^"']+)["']/i) || [])[1];
+    if (!name || !/^(product:price:amount|og:price:amount|product:sale_price:amount|price)$/i.test(name)) continue;
+    const v = pcNum((tag.match(/\bcontent\s*=\s*["']([^"']*)["']/i) || [])[1]);
+    if (v != null) c.push({src: 'meta', key: name.toLowerCase(), v, url: '', sku: ''});
+  }
+  const microRe = /<(?!meta)[a-z]+\b[^>]*\bitemprop\s*=\s*["']price["'][^>]*>/gi;
+  while ((m = microRe.exec(html))){
+    const v = pcNum((m[0].match(/\bcontent\s*=\s*["']([^"']*)["']/i) || [])[1]);
+    if (v != null) c.push({src: 'micro', key: 'price', v, url: '', sku: ''});
+  }
+  let q = {};
+  try { q = Object.fromEntries(new URL(url).searchParams); } catch (_) {}
+  // WooCommerce: variaties met attributen; de URL-parameters (attribute_pa_maat=...) kiezen de variant
+  const wm = html.match(/data-product_variations\s*=\s*(["'])([\s\S]*?)\1/);
+  if (wm){
+    try {
+      const vars = JSON.parse(pcUnesc(wm[2]));
+      if (Array.isArray(vars)) vars.forEach(v => {
+        const at = v.attributes || {}, keys = Object.keys(at);
+        const hit = keys.some(k => k in q) && keys.every(k => !(k in q) || at[k] === '' || String(at[k]).toLowerCase() === String(q[k]).toLowerCase());
+        const p = pcNum(v.display_price);
+        if (p != null) c.push({src: 'woo', key: hit ? 'variant' : 'other', v: p, url: '', sku: String(v.sku || '')});
+      });
+    } catch (_) {}
+  }
+  // Shopify: ?variant=<id>; prijs in centen in de productdata van het thema
+  if (q.variant && /^\d{6,}$/.test(q.variant)){
+    const re = new RegExp('"id"\\s*:\\s*' + q.variant + '\\s*,[^{}]{0,1500}?"price"\\s*:\\s*"?(\\d+(?:\\.\\d+)?)', 'g');
+    const found = new Set(); let sm;
+    while ((sm = re.exec(html))) found.add(sm[1]);
+    for (const f of found){ const n = parseFloat(f); c.push({src: 'shopify', key: 'variant', v: f.includes('.') ? n : n / 100, url: '', sku: ''}); }
+  }
+  const seen = new Set();
+  return c.filter(x => x.v > 0 && x.v < 1e6).filter(x => { const k = x.src + '|' + x.key + '|' + x.v.toFixed(2) + '|' + x.url; if (seen.has(k)) return false; seen.add(k); return true; });
+}
+const pcEq = (a, b) => a != null && b != null && Math.abs(a - b) <= 0.011;
+/* De prijs die bij deze URL hoort: variant-match > JSON-LD-offer met deze URL > één eenduidige prijs per bron */
+function pcPrimary(c, url){
+  for (const src of ['woo', 'shopify']){
+    const x = [...new Set(c.filter(y => y.src === src && y.key === 'variant').map(y => y.v.toFixed(2)))];
+    if (x.length === 1) return {v: +x[0], how: src === 'woo' ? 'variant (WooCommerce)' : 'variant (Shopify)'};
+  }
+  const norm = u => String(u).split('#')[0].replace(/\/$/, '');
+  const x = [...new Set(c.filter(y => y.src === 'ld' && y.key === 'price' && y.url && norm(y.url) === norm(url)).map(y => y.v.toFixed(2)))];
+  if (x.length === 1) return {v: +x[0], how: 'JSON-LD (offer van deze URL)'};
+  for (const [src, how] of [['ld', 'JSON-LD'], ['meta', 'meta-tag'], ['micro', 'microdata'], ['ld-spec', 'JSON-LD']]){
+    const y = [...new Set(c.filter(z => z.src === src && z.key !== 'van' && z.key !== 'highPrice' && z.key !== 'other').map(z => z.v.toFixed(2)))];
+    if (y.length === 1) return {v: +y[0], how};
+  }
+  return null;
+}
+/* Oordeel per afwijking. We vergelijken de pagina van nu met de Beslist-prijs ten tijde van de meting (b) en met wat
+   Dataedis toen las (d). Alleen als de pagina nog precies de Beslist-prijs van toen toont, is de prijs sindsdien niet
+   veranderd en heeft Dataedis dus iets anders gelezen.
+   - dataedis   : pagina = Beslist-prijs, niet het Dataedis-bedrag
+   - shop       : pagina = Dataedis-bedrag, niet de Beslist-prijs (de site wijkt echt af van Beslist)
+   - veranderd  : pagina = alleen de huidige feedprijs: de prijs is sinds de meting veranderd, geen bewijs
+   - onbeslist  : beide bedragen staan in de productdata (staffel, variant, van-prijs): geen oordeel
+   - anders     : pagina past bij geen van beide */
+function pcJudge(row, c, url){
+  if (!c || !c.length) return {v: 'geen', page: null, how: ''};
+  const d = row.shop, b = row.bes, f = row.feed;
+  const p = pcPrimary(c, url);
+  const all = [...new Set(c.filter(x => x.key !== 'other' && x.key !== 'van').map(x => x.v))];
+  const inB = all.some(v => pcEq(v, b)), inD = all.some(v => pcEq(v, d));
+  const specific = p && /variant|deze URL/.test(p.how);   // prijs hoort aantoonbaar bij precies deze URL/variant
+  const vanD = c.some(x => x.key === 'van' && pcEq(x.v, d));
+  if (p){
+    if (pcEq(p.v, b) && !pcEq(p.v, d)){
+      if (inD && !specific && !vanD) return {v: 'onbeslist', page: p.v, how: p.how, hint: 'beide bedragen staan in de productdata (staffel of variant?)'};
+      return {v: 'dataedis', page: p.v, how: p.how, hint: vanD ? 'Dataedis las de van-prijs' : inD || c.some(x => x.key === 'other' && pcEq(x.v, d)) ? 'Dataedis las de prijs van een andere variant' : ''};
+    }
+    if (pcEq(p.v, d) && !pcEq(p.v, b)){
+      if (inB && !specific) return {v: 'onbeslist', page: p.v, how: p.how, hint: 'beide bedragen staan in de productdata (staffel of variant?)'};
+      return pcEq(p.v, f) ? {v: 'bijgewerkt', page: p.v, how: p.how} : {v: 'shop', page: p.v, how: p.how};
+    }
+    if (pcEq(p.v, f)) return {v: 'veranderd', page: p.v, how: p.how};
+    return {v: 'anders', page: p.v, how: p.how};
+  }
+  if (inB && !inD) return {v: 'dataedis', page: b, how: 'een van de prijzen in de productdata'};
+  if (inD && !inB) return {v: 'shop', page: d, how: 'een van de prijzen in de productdata'};
+  return {v: 'onbeslist', page: null, how: 'meerdere prijzen in de productdata'};
+}
+/* Samenvatting per shop over de gecontroleerde afwijkingen. Oordeel pas bij >= 2 eenduidige pagina's en >= 2/3 eensgezind. */
+function pcVerdict(judged){
+  const n = {dataedis: 0, shop: 0, bijgewerkt: 0, veranderd: 0, anders: 0, onbeslist: 0, geen: 0, fout: 0};
+  judged.forEach(j => n[j.v] = (n[j.v] || 0) + 1);
+  const dec = n.dataedis + n.shop;
+  const tegen = n.anders + n.veranderd + n.bijgewerkt + n.onbeslist;   // pagina's die het oordeel niet steunen
+  let verdict = null;
+  if (n.dataedis >= 2 && n.dataedis >= 2 * (n.shop + tegen)) verdict = 'dataedis';
+  else if (n.shop >= 2 && n.shop >= 2 * (n.dataedis + n.anders + n.veranderd + n.onbeslist)) verdict = 'shop';
+  else if (dec + tegen >= 2) verdict = 'gemengd';
+  return {n, checked: judged.length, decisive: dec, verdict};
+}
+/* PC-CORE-END */
+
+/* ---------- Paginacheck: koppeling met de lokale hulp (paginacheck.ps1, gestart door start.bat) ---------- */
+const PC = {port: 47815, first: 3, max: 6, keepDays: 3};
+const PCR = {state: 'onbekend', busy: false, done: 0, total: 0, current: ''};   // runtime, niet bewaard
+const pcToken = () => (typeof window !== 'undefined' && window.PC_TOKEN) || '';
+async function pcPing(){
+  if (!pcToken()){ PCR.state = 'geen-token'; return false; }
+  try {
+    const r = await fetch(`http://localhost:${PC.port}/ping`, {headers: {'X-Token': pcToken()}});
+    PCR.state = r.ok ? 'aan' : 'geweigerd'; return r.ok;
+  } catch (e) { PCR.state = 'uit'; return false; }
+}
+/* Opgeslagen resultaat per URL: {at, http, err, c:[{s,k,v,u}]} (compact, want het gaat in localStorage) */
+function pcGet(url){
+  const x = S.pc && S.pc[url]; if (!x) return null;
+  return {...x, cands: (x.c || []).map(y => ({src: y.s, key: y.k, v: y.v, url: y.u || '', sku: ''}))};
+}
+async function pcFetch(url){
+  try {
+    const r = await fetch(`http://localhost:${PC.port}/page?url=${encodeURIComponent(url)}`, {headers: {'X-Token': pcToken()}});
+    if (r.status === 403){ PCR.state = 'geweigerd'; throw new Error('geweigerd'); }
+    const st = +(r.headers.get('X-Status') || 0);
+    if (!r.headers.get('X-Status')){ const j = await r.json().catch(() => ({})); return {at: Date.now(), http: j.status || 0, err: j.error || 'onbekend', c: []}; }
+    const html = await r.text();
+    const c = st === 200 ? pcExtract(html, url).slice(0, 40).map(y => ({s: y.src, k: y.key, v: y.v, u: y.url && y.url !== url ? y.url.slice(0, 300) : (y.url ? '=' : '')})) : [];
+    return {at: Date.now(), http: st, err: st === 200 ? '' : 'HTTP ' + st, c};
+  } catch (e) {
+    if (PCR.state === 'geweigerd') throw e;
+    PCR.state = 'uit'; throw e;
+  }
+}
+/* Afwijkingen die de paginacheck bekijkt: geen timing, met URL, nieuwste eerst, elke URL één keer */
+function pcRows(m){
+  const seen = {}, out = [];
+  m.pairs.filter(p => p.k !== 'timing' && p.url).sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))
+    .forEach(p => { if (!seen[p.url]){ seen[p.url] = 1; out.push(p); } });
+  return out;
+}
+function pcNeeded(shop, m){
+  if (shop.aff || shop.status === NYR) return false;
+  if (variantNote(shop.note)) return false;
+  if (pcRows(m).length < 2) return false;
+  return (m.rate != null && m.rate <= T.rate + 0.02) || m.cnt.verdacht >= 2 || shop.status === 'Shop Issue';
+}
+/* Oordeel per shop op basis van wat al is opgehaald */
+function pcShop(shop, m){
+  const rows = pcRows(m), judged = [];
+  for (const r of rows.slice(0, PC.max)){
+    const g = pcGet(r.url); if (!g) continue;
+    const u = r.url;
+    const cands = g.cands.map(y => ({...y, url: y.url === '=' ? u : y.url}));
+    const j = g.http === 200 ? pcJudge(r, cands, u) : {v: 'fout', page: null, how: g.err || 'niet bereikbaar'};
+    judged.push({...j, r});
+  }
+  const pending = rows.slice(0, PC.max).filter(r => !pcGet(r.url)).length;
+  return {...pcVerdict(judged), judged, pending, rows: rows.length};
+}
+/* Hoeveel pagina's deze shop nog nodig heeft: eerst 3, bij geen duidelijk oordeel tot 6 */
+function pcTodo(shop, m){
+  if (!pcNeeded(shop, m)) return [];
+  const rows = pcRows(m).slice(0, PC.max), pc = pcShop(shop, m);
+  const have = rows.filter(r => pcGet(r.url)).length;
+  const want = pc.verdict === 'dataedis' || pc.verdict === 'shop' ? 0 : have < PC.first ? PC.first : PC.max;
+  return rows.filter(r => !pcGet(r.url)).slice(0, Math.max(0, want - have));
+}
+async function pcRunAll(force){
+  if (PCR.busy || !S.data) return;
+  if (!(await pcPing())){ renderPcBar(); return; }
+  if (force){
+    const urls = new Set(); Object.values(S.data.shops).forEach(s => pcRows(metrics(s, S.data.days)).forEach(r => urls.add(r.url)));
+    urls.forEach(u => { if (S.pc) delete S.pc[u]; });
+  }
+  S.pc = S.pc || {};
+  // oude resultaten opruimen
+  const cut = Date.now() - PC.keepDays * 864e5;
+  Object.keys(S.pc).forEach(u => { if (S.pc[u].at < cut) delete S.pc[u]; });
+  PCR.busy = true; PCR.done = 0;
+  const shops = Object.values(S.data.shops).map(s => ({s, m: metrics(s, S.data.days)})).filter(x => pcNeeded(x.s, x.m))
+    .sort((a, b) => (b.s.clicks || 0) - (a.s.clicks || 0));
+  PCR.total = shops.reduce((a, x) => a + pcTodo(x.s, x.m).length, 0);
+  renderPcBar();
+  // 4 shops tegelijk; per shop eerst 3 pagina's, bij geen duidelijk oordeel nog 3
+  const queue = shops.slice();
+  const worker = async () => {
+    while (queue.length && PCR.state === 'aan'){
+      const {s, m} = queue.shift();
+      for (let pass = 0; pass < 2; pass++){
+        const todo = pcTodo(s, m); if (!todo.length) break;
+        if (pass === 1) PCR.total += todo.length;
+        PCR.current = s.name; renderPcBar();
+        for (const r of todo){ S.pc[r.url] = await pcFetch(r.url); PCR.done++; await new Promise(z => setTimeout(z, 300)); }  // rustig aan per shop
+      }
+      save(); pcRefresh();
+    }
+  };
+  try { await Promise.all([1, 2, 3, 4].map(worker)); } catch (e) { /* hulp weg of geweigerd: status staat in PCR.state */ }
+  PCR.busy = false; PCR.current = ''; save(); pcRefresh(true);
+}
+/* Lijst opnieuw opbouwen, maar niet terwijl iemand in een note of keuzelijst zit te werken */
+function pcRefresh(force){
+  buildItems();
+  const a = document.activeElement;
+  const typing = a && /TEXTAREA|SELECT|INPUT/.test(a.tagName) && a.closest('#step2');
+  if (force || !typing) render(); else renderPcBar();
+}
+function renderPcBar(){
+  const el = typeof document !== 'undefined' && document.getElementById('pcBar'); if (!el) return;
+  const n = S.pc ? Object.keys(S.pc).length : 0;
+  const txt = {
+    'aan': PCR.busy ? `bezig: ${PCR.done} van ${PCR.total} pagina's${PCR.current ? ` · ${esc(PCR.current)}` : ''}` : `klaar · ${n} pagina's bekeken`,
+    'uit': 'niet actief. Start de app met <b>start.bat</b>: dan opent ook het venster <i>SUC paginacheck</i>. Laat dat open.',
+    'geen-token': 'niet actief. Start de app met de nieuwste <b>start.bat</b>, die zet de paginacheck klaar.',
+    'geweigerd': 'de hulp weigert de app (sleutel klopt niet). Sluit het venster <i>SUC paginacheck</i> en start opnieuw met start.bat.',
+    'onbekend': 'nog niet gestart'
+  }[PCR.state] || PCR.state;
+  el.innerHTML = `<span class="dot ${PCR.state === 'aan' ? 'on' : PCR.state === 'onbekend' ? '' : 'off'}"></span><b>Paginacheck</b><span>${txt}</span>
+    <span style="flex:1"></span>${PCR.busy ? '' : `<button class="btn sm" id="pcRun" title="Productpagina's (opnieuw) openen en de prijs op de pagina vergelijken">${PCR.state === 'aan' ? 'Opnieuw controleren' : 'Opnieuw proberen'}</button>`}`;
+}
+const PC_LABEL = {dataedis: 'pagina = Beslist', shop: 'pagina = Dataedis', bijgewerkt: 'feed inmiddels = pagina', veranderd: 'prijs veranderd', anders: 'past bij geen van beide', onbeslist: 'beide bedragen op de pagina', geen: 'geen productdata', fout: 'niet bereikbaar'};
+const PC_CLS = {dataedis: 'pc-dataedis', shop: 'pc-shop'};
+/* Paginacheck verwerken in het voorstel van de beslisboom */
+function pcApply(shop, m, ev, group){
+  if (!S.pc || !pcNeeded(shop, m)) return ev;
+  const pc = pcShop(shop, m);
+  if (!pc.checked) return ev ? {...ev, pc} : ev;
+  const dEx = pc.judged.find(j => j.v === 'dataedis'), sEx = pc.judged.find(j => j.v === 'shop');
+  const cnt = `${pc.n.dataedis} van ${pc.checked}`, cntS = `${pc.n.shop} van ${pc.checked}`;
+  const add = (e, w, flag) => ({...e, pc, why: (e.why || []).concat(w ? [w] : []), flags: (e.flags || []).concat(flag ? [flag] : [])});
+  if (pc.verdict === 'dataedis'){
+    const note = `Paginacheck: bij ${cnt} gecontroleerde afwijkingen toont de productpagina de Beslist-prijs; Dataedis las een ander bedrag (bijv. pagina ${eur(dEx.page ?? dEx.r.bes)}, Dataedis ${eur(dEx.r.shop)})`;
+    const w = {t: `paginacheck: ${cnt} pagina's tonen de Beslist-prijs (${dEx.how})`, c: 'hit'};
+    const base = {to: NYR, note, why: (ev ? ev.why : [{t: `Huidige status ${shop.status}`, c: 'pass'}]).filter(x => x.c === 'pass').concat([w]), flags: (ev && ev.flags || []).filter(f => f.c !== 'warn' || !/dicht bij/.test(f.t)), pc, check: null};
+    if (group === 'nieuw' && ev && ['N5', 'N7'].includes(ev.rule)) return {...base, rule: 'P1'};
+    if (group === 'her'){
+      if (shop.status === 'OK' && m.rate != null && m.rate <= T.rate) return {...base, rule: 'H13'};
+      if (shop.status === 'Shop Issue' && !(ev && ev.rule === 'H4')) return {...base, rule: 'H13'};
+      if (shop.status === 'Dataedis Issue' && ev && ev.rule === 'H8') return null;   // blijft terecht Dataedis Issue
+    }
+    return ev ? add(ev, w, {t: `paginacheck: ${cnt} Dataedis leest verkeerd`, c: 'acc'}) : ev;
+  }
+  if (pc.verdict === 'shop'){
+    const w = {t: `paginacheck: ${cntS} pagina's tonen het bedrag dat Dataedis las (${sEx.how})`, c: 'hit'};
+    const flag = {t: `paginacheck: site wijkt echt af (${cntS})`, c: 'ok'};
+    const tail = `; paginacheck: ${cntS} pagina's tonen de afwijkende prijs`;
+    if (ev && ['N5', 'H2'].includes(ev.rule))
+      return {...add(ev, w, {t: `paginacheck: pagina toont het Dataedis-bedrag (${cntS})`, c: 'warn'}), check: 'De productpagina toont het bedrag dat Dataedis las. Verkoopt de shop per stuk terwijl de feed per doos/set is, of staat er standaard een andere variant? Dan leest Dataedis "goed" maar vergelijkt het verkeerd: dit voorstel. Is het gewoon een andere prijs: kies Shop Issue.'};
+    // N7/H1: bevestiging, de handmatige controle vervalt. H8 (stond op Dataedis Issue): controle blijft, want ook een
+    // standaardvariant of stukprijs op de pagina geeft dit beeld
+    if (ev && ['N7', 'H1'].includes(ev.rule)) return {...add(ev, w, flag), check: null, note: ev.note + tail};
+    if (ev && ev.rule === 'H8') return add(ev, w, flag);
+    return ev ? add(ev, w, flag) : ev;
+  }
+  if (!ev) return ev;
+  if (pc.verdict === 'gemengd') return add(ev, null, {t: `paginacheck gemengd: ${pc.n.dataedis}× pagina = Beslist, ${pc.n.shop}× pagina = Dataedis`, c: 'warn'});
+  return {...ev, pc};
+}
+/* Afwijkingen die volgens de paginacheck een uitleesfout van Dataedis zijn, horen niet als voorbeeld in een ticket of mail */
+function pcIsDataedis(p){
+  const g = pcGet(p.url); if (!g || g.http !== 200) return false;
+  return pcJudge(p, g.cands.map(y => ({...y, url: y.url === '=' ? p.url : y.url})), p.url).v === 'dataedis';
+}
+/* Cel 'Pagina nu' in de tabel met prijsafwijkingen */
+function pcCell(p){
+  if (p.k === 'timing') return '';
+  const g = pcGet(p.url);
+  if (!g) return PCR.busy ? '<span class="pc-muted">…</span>' : '';
+  if (g.http !== 200) return `<span class="pc-muted">${esc(g.err || 'niet bereikbaar')}</span>`;
+  const j = pcJudge(p, g.cands.map(y => ({...y, url: y.url === '=' ? p.url : y.url})), p.url);
+  return `${j.page != null ? eur(j.page) + ' · ' : ''}<span class="${PC_CLS[j.v] || 'pc-muted'}" title="${esc(j.how || '')}${j.hint ? ' · ' + esc(j.hint) : ''}">${esc(PC_LABEL[j.v] || j.v)}</span>`;
+}
+
 /* ================================================================
    APP-STATE
    ================================================================ */
-let S = {data:null, dec:{}, applied:{}, hist:{}, tix:{}, reported:{}, settings:{name:'', sheetUrl:''}};
+let S = {data:null, dec:{}, applied:{}, hist:{}, tix:{}, reported:{}, pc:{}, settings:{name:'', sheetUrl:''}};
 let VIEW = {step:1, filter:'attn', node:null, open:{}};
 let ITEMS = [];
 let sucWin = null, collectorReady = false, pendingOpen = null, lastAlive = 0;
@@ -1076,7 +1401,7 @@ let sucWin = null, collectorReady = false, pendingOpen = null, lastAlive = 0;
 const sucAlive = () => !!(sucWin && !sucWin.closed && Date.now() - lastAlive < 8000);
 
 function save(){ try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { try { localStorage.setItem(LS_KEY, JSON.stringify({...S, data:null})); } catch (_) {} } }
-function load(){ try { const s = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); if (s && s.data) S = {dec:{}, applied:{}, hist:{}, tix:{}, reported:{}, ...s, settings:{name:'', sheetUrl:'', ...(s.settings || {})}}; } catch (e) {} }
+function load(){ try { const s = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); if (s && s.data) S = {dec:{}, applied:{}, hist:{}, tix:{}, reported:{}, pc:{}, ...s, settings:{name:'', sheetUrl:'', ...(s.settings || {})}}; } catch (e) {} }
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $ = id => document.getElementById(id);
@@ -1096,6 +1421,7 @@ function buildItems(){
     let ev = null, group;
     if (shop.status === '(not set yet)'){ ev = ladder(shop, m); group = 'nieuw'; }
     else if (D.scope === 'all' && !shop.aff){ ev = recheck(shop, m, today); group = 'her'; }
+    if (group) ev = pcApply(shop, m, ev, group);
     if (!ev) continue;
     if (ev.to === shop.status && !ev.forceTicket && !ev.keep) continue;
     const tp = ev.to === 'Shop Issue' ? ticketPlan(shop, m, 'Shop Issue') : null;
@@ -1166,7 +1492,7 @@ function render(){
   $('cntOpen').textContent = open; $('cntApproved').textContent = appr;
   $('cntReport').textContent = D ? reportItems().filter(r => !r.done).length : 0;
   renderImpact();
-  if (VIEW.step === 2) renderReview();
+  if (VIEW.step === 2){ renderReview(); renderPcBar(); }
   if (VIEW.step === 3) renderApply();
   if (VIEW.step === 4) renderReport();
 }
@@ -1280,7 +1606,7 @@ function safeItem(it){
 /* Te controleren = open voorstel dat echt een mensenoordeel vraagt: een controle, of een Shop/Beslist Issue (mail/ticket) */
 function attnItem(it){
   if (decOf(it).state !== 'open' || !it.ev.to) return false;
-  return !!it.ev.check || ['Shop Issue', 'Beslist Issue'].includes(it.ev.to);
+  return !!it.ev.check || ['Shop Issue', 'Beslist Issue'].includes(it.ev.to) || ['P1','H13'].includes(it.ev.rule);
 }
 
 /* Concept-mail aan de shop bij prijsverschillen (kopieerbaar) */
@@ -1348,6 +1674,7 @@ function card(it){
   if (hist && !applied) flags.push({t:`eerder in de app: ${hist.to || 'wachten'}, ${hist.label} (${hist.day})`, c:'acc'});
   if (shop.jira) flags.push({t:`${shop.jira.key}${shop.jira.closed ? ' (gesloten)' : ''}`, c:'acc'});
   if (shop.aff) flags.push({t:'affiliate', c:''});
+  if (PCR.busy && pcNeeded(shop, m) && !(ev.pc && ev.pc.verdict) && pcTodo(shop, m).length) flags.push({t:'paginacheck bezig…', c:''});
   const metricsHtml = [
     `<span><b>${m.priced}</b> prijzen</span>`,
     `<span>fetch <b>${pct(m.fetch, 0)}</b></span>`,
@@ -1405,13 +1732,14 @@ function cardBody(it){
         <td>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.shopTxt || 'niet op voorraad')}</a>` : esc(p.shopTxt || 'niet op voorraad')}</td>
         <td class="small">${p.notFound ? '<span class="chip warn">niet meer in feed</span>' : p.feedAvail === true ? 'op voorraad' : p.feedAvail === false ? 'niet op voorraad' : '–'}</td></tr>`).join('')}
       </tbody></table></div>${invRows.length > 3 ? `<button class="lnk small" data-act="allinv">${VIEW.open[it.id + ':inv'] ? 'minder tonen' : `alle ${invRows.length} tonen`}</button>` : ''}</div>` : '';
+  const pcInfo = ev.pc && ev.pc.checked ? `<div class="msg info small"><b>Paginacheck:</b> ${ev.pc.checked} pagina('s) geopend: ${Object.entries(ev.pc.n).filter(([, v]) => v).map(([k, v]) => `${v}× ${PC_LABEL[k] || k}`).join(', ')}. <span class="muted">Vergeleken met de prijs in de productdata van de pagina (JSON-LD, meta-tags, variantdata). Zie de kolom <i>Pagina nu</i>.</span>${ev.pc.judged.find(j => j.hint) ? ` <i>${esc(ev.pc.judged.find(j => j.hint).hint)}</i>.` : ''}</div>` : '';
   const rows = m.pairs.slice().sort((a, b) => (a.notFound ? 1 : 0) - (b.notFound ? 1 : 0) || (a.day < b.day ? 1 : a.day > b.day ? -1 : 0) || ['echt','afronding','verdacht','timing'].indexOf(a.k) - ['echt','afronding','verdacht','timing'].indexOf(b.k));
   const showAll = VIEW.open[it.id] === 'all';
   const tbl = rows.length ? `<div><h3>Prijsafwijkingen (${rows.length}) <span class="small muted">· klik de prijs om de pagina van de shop te openen</span></h3><div class="tbl"><table>
-      <thead><tr><th>Dag</th><th>Product</th><th class="n">Beslist</th><th class="n">Site (Dataedis)</th><th class="n">Verschil</th><th>Soort</th></tr></thead><tbody>
+      <thead><tr><th>Dag</th><th>Product</th><th class="n">Beslist</th><th class="n">Site (Dataedis)</th><th class="n">Verschil</th><th>Soort</th><th title="Prijs in de productdata van de pagina, zoals de app die zelf heeft opgehaald">Pagina nu</th></tr></thead><tbody>
       ${(showAll ? rows : rows.slice(0, 3)).map(p => `<tr><td>${ddmm(p.day)}</td><td><span class="mono">${esc(p.ext || p.pid)}</span>${p.notFound ? ' <span class="chip warn">niet meer in feed</span>' : ''}</td>
         <td class="n">${eur(p.bes)}</td><td class="n">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${eur(p.shop)}</a>` : eur(p.shop)}</td>
-        <td class="n">${p.bes ? ((p.shop - p.bes) / p.bes * 100).toFixed(1).replace('.', ',') + '%' : '–'}</td><td class="k-${p.k}">${p.k}</td></tr>`).join('')}
+        <td class="n">${p.bes ? ((p.shop - p.bes) / p.bes * 100).toFixed(1).replace('.', ',') + '%' : '–'}</td><td class="k-${p.k}">${p.k}</td><td class="small">${pcCell(p)}</td></tr>`).join('')}
       </tbody></table></div>${rows.length > 3 ? `<button class="lnk small" data-act="all">${showAll ? 'minder tonen' : `alle ${rows.length} tonen`}</button>` : ''}</div>` : '';
   const same = (ev.sameUrl || []).length ? `<div><h3>Gedeelde URL's</h3><ul class="small">${ev.sameUrl.slice(0, 4).map(s => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url.slice(0, 90))}</a> · ${s.exts.length} producten (${esc(s.exts.slice(0, 4).join(', '))})</li>`).join('')}</ul></div>` : '';
   const perDay = `<div class="small muted">Per dag: ${m.perDay.map(p => `${ddmm(p.d)}: ${p.ok} OK / ${p.mm} prijs / ${p.inv} voorraad van ${p.n}`).join(' · ')}</div>`;
@@ -1421,7 +1749,7 @@ function cardBody(it){
     : tp && tp.action === 'geen' ? `<div class="msg info small"><b>Geen ticket:</b> ${esc(tp.reasons.join('; '))}.</div>` : '';
   return `<div class="cbody">
     <details><summary class="small"><b>Waarom dit voorstel</b></summary>${why}</details>
-    ${check}${jiraNote}${edit}${tbl}${invTbl}${same}<details><summary class="small muted">Per dag</summary>${perDay}</details>
+    ${check}${pcInfo}${jiraNote}${edit}${tbl}${invTbl}${same}<details><summary class="small muted">Per dag</summary>${perDay}</details>
     <div class="row small"><button class="lnk" data-act="opensuc" data-day="${exDay(it)}">Open in SUC Report op ${nlDate(exDay(it))} ↗</button>${shop.jira ? `<a href="https://beslist.atlassian.net/browse/${esc(shop.jira.key)}" target="_blank" rel="noopener">${esc(shop.jira.key)} ↗</a>` : ''}${shop.reviewer ? `<span class="muted">laatste review: ${esc(shop.reviewer)}, ${esc(shop.lastReviewed)}</span>` : ''}</div>
   </div>`;
 }
@@ -1499,7 +1827,7 @@ function buildJob(){
     day: (j.ex[0] || {}).day, pids: j.ex.filter(p => p.day === (j.ex[0] || {}).day).map(p => p.pid),
     extra: [j.action === 'vervolg' && j.key ? `Vervolg op ${j.key}.` : '', j.pat && j.pat.text ? j.pat.text + '.' : ''].filter(Boolean).join(' '),
     mail: mailText(it)}));
-  return {kind:'suc-job', v: APP_VERSION, by: S.settings.name || 'de app', createdAt: new Date().toISOString(), changes, tickets};
+  return {kind:'suc-job', v: BM_VERSION, by: S.settings.name || 'de app', createdAt: new Date().toISOString(), changes, tickets};
 }
 
 /* ================================================================
@@ -1507,7 +1835,7 @@ function buildJob(){
    Kolommen van de sheet: Status | Shopname | Shop URL | Issue | Category | Added by | Added date | Processed by | Finished date | Remarks
    ================================================================ */
 const SHEET_CATS = ['Fetch issue', 'Price mismatch', 'Inventory mismatch', 'Variant Issue', 'Timing issue', 'unknown'];
-const RULE_SHEET_CAT = {N1:'Variant Issue', N3:'Fetch issue', H3:'Fetch issue', N4:'Inventory mismatch', N5:'Price mismatch', H2:'Price mismatch'};
+const RULE_SHEET_CAT = {N1:'Variant Issue', N3:'Fetch issue', H3:'Fetch issue', N4:'Inventory mismatch', N5:'Price mismatch', H2:'Price mismatch', P1:'Price mismatch', H13:'Price mismatch'};
 
 /* alleen shops die de gebruiker in deze ronde (via de app) op not yet reported heeft gezet */
 function reportItems(){
@@ -1541,9 +1869,12 @@ function sheetDefaults(it, cat){
     url = r.url || '';
     issue = `Product is in stock - scraped as Out of Stock (${per}: ${m.inv} of ${m.fetched} checked products Inventory MISMATCH)`;
   } else if (cat === 'Price mismatch'){
-    const p = (sus[0] || any[0]) || {};
+    const pc = it.ev.pc, pj = pc && pc.judged.find(j => j.v === 'dataedis');
+    const p = pj ? pj.r : (sus[0] || any[0]) || {};
     url = p.url || '';
-    issue = `Wrong price is being scraped. Scraped ${enEur(p.shop)}, Beslist price ${enEur(p.bes)} (${per}: ${m.mm} of ${m.priced} prices mismatch${sus.length ? `, ${sus.length} off by factor > 3` : ''})`;
+    issue = pj
+      ? `Wrong price is being scraped. Scraped ${enEur(p.shop)}, but the product page shows ${enEur(pj.page ?? p.bes)} in its product data (${pj.how.replace('variant', 'selected variant')}), equal to the Beslist price ${enEur(p.bes)}. Same on ${pc.n.dataedis} of ${pc.checked} pages we checked (${per}: ${m.mm} of ${m.priced} prices mismatch)`
+      : `Wrong price is being scraped. Scraped ${enEur(p.shop)}, Beslist price ${enEur(p.bes)} (${per}: ${m.mm} of ${m.priced} prices mismatch${sus.length ? `, ${sus.length} off by factor > 3` : ''})`;
   } else if (cat === 'Timing issue'){
     const p = m.pairs.find(x => x.k === 'timing' && x.url) || {};
     url = p.url || '';
@@ -1605,7 +1936,7 @@ function buildReportJob(){
   const today = ddmm(new Date().toISOString().slice(0, 10));
   const rows = reportItems().filter(x => !x.done).map(x => ({it: x.it, r: repRow(x.it)})).filter(x => x.r.pick);
   const changes = rows.map(({it, r}) => ({id: it.id, name: it.shop.name, from: NYR, to: 'Dataedis Issue', keepNote: true, suffix: `; ${today}: gemeld in Dataedis-sheet (${r.cat})`}));
-  return {job: {kind:'suc-job', v: APP_VERSION, by: S.settings.name || 'de app', createdAt: new Date().toISOString(), changes, tickets: []}, rows};
+  return {job: {kind:'suc-job', v: BM_VERSION, by: S.settings.name || 'de app', createdAt: new Date().toISOString(), changes, tickets: []}, rows};
 }
 
 /* ================================================================
@@ -1628,10 +1959,11 @@ function acceptData(d, how){
     S.dec = {}; S.applied = {}; S.tix = {}; S.reported = {};
   }
   S.data = d; save(); buildItems();
-  const v = d.v && d.v !== APP_VERSION && !d.demo ? `<div class="msg warn">Let op: de bladwijzer is versie ${esc(d.v)}, de app ${APP_VERSION}. Sleep de bladwijzer opnieuw.</div>` : '';
+  const v = d.v && d.v !== BM_VERSION && !d.demo ? `<div class="msg warn">Let op: de bladwijzer is versie ${esc(d.v)}, de app verwacht ${BM_VERSION}. Sleep de bladwijzer opnieuw.</div>` : '';
   $('recvMsg').innerHTML = `<div class="msg ok">${how}: ${Object.keys(d.shops).length} shops, ${ITEMS.length} voorstel(len).</div>${v}`;
   VIEW.filter = 'attn'; VIEW.node = null; VIEW.open = {};
   setStep(2);
+  if (!d.demo) pcRunAll();
 }
 function acceptApplied(r){
   if (!r || r.kind !== 'suc-applied') return;
@@ -1695,19 +2027,19 @@ function demoData(){
     mk('900013', 'Oefenshop Groot', 'OK', [D(800,30,10,900,null), D(790,35,12,900,null), D(810,28,9,900,null)], {clicks:3.2, lr: dmy(40)})
   ];
   const sum = d => shops.filter(s => !s.aff && !OUT_OF_KPI(s.status)).reduce((a, s) => { const c = s.days[d]; a.num += c.ok; a.den += c.ok + c.mm + c.inv; return a; }, {num:0, den:0});
-  return {kind:'suc-data', v: APP_VERSION, demo: true, collectedAt: new Date().toISOString(), today, days, scope:'all',
+  return {kind:'suc-data', v: BM_VERSION, demo: true, collectedAt: new Date().toISOString(), today, days, scope:'all',
     kpi: Object.fromEntries(days.map(d => [d, sum(d)])), shops: Object.fromEntries(shops.map(s => [s.id, s]))};
 }
 
 /* ================================================================
    EVENTS
    ================================================================ */
-function bookmarkletSrc(){ return '(' + sucCollector.toString().replace('__APP_VERSION__', APP_VERSION) + ')();'; }
+function bookmarkletSrc(){ return '(' + sucCollector.toString().replace('__APP_VERSION__', BM_VERSION) + ')();'; }
 function init(){
   load();
   $('bookmarklet').href = 'javascript:' + encodeURIComponent(bookmarkletSrc());
   $('bookmarklet').addEventListener('click', e => { e.preventDefault(); toast('Sleep deze knop naar je bladwijzerbalk, en klik er daarna op in de SUC Report.'); });
-  $('bmVer').textContent = 'bladwijzer v' + APP_VERSION;
+  $('bmVer').textContent = 'bladwijzer v' + BM_VERSION;
   $('rulesList').innerHTML = [['Nieuw', NEW_ORDER], ['Hercontrole', HER_ORDER]].map(([t, rs]) =>
     `<h3>${t}</h3><ul>${rs.map(r => `<li><b class="mono">${r}</b> ${esc(RULES[r].t)}: <span class="muted">${esc(RULES[r].d)}</span></li>`).join('')}</ul>`).join('');
   $('copyConsole').onclick = async () => toast(await copyText(bookmarkletSrc()) ? 'Code gekopieerd. Plak in de console (F12) van de SUC Report.' : 'Kopiëren mislukt.');
@@ -1726,6 +2058,7 @@ function init(){
   $('step2').addEventListener('click', e => {
     const n = e.target.closest('[data-node]'); if (n){ VIEW.node = VIEW.node === n.dataset.node ? null : n.dataset.node; if (VIEW.node) VIEW.filter = 'all'; render(); return; }
     const f = e.target.closest('[data-filter]'); if (f){ VIEW.filter = f.dataset.filter; render(); return; }
+    if (e.target.id === 'pcRun'){ pcRunAll(PCR.state === 'aan'); return; }
     if (e.target.id === 'approveSafe'){ ITEMS.filter(safeItem).forEach(it => S.dec[it.id] = {...decOf(it), state:'approved'}); save(); render(); toast('Eenvoudige voorstellen goedgekeurd.'); return; }
     const a = e.target.closest('[data-act]'); if (!a) return;
     const cardEl = a.closest('[data-id]'); const id = cardEl && cardEl.dataset.id; const it = ITEMS.find(x => x.id === id); if (!it) return;
@@ -1789,7 +2122,7 @@ function init(){
     }
   });
 
-  if (S.data){ buildItems(); $('recvMsg').innerHTML = `<div class="msg info">Vorige sessie hersteld. Haal nieuwe data op voor een actuele stand.</div>`; setStep(2); }
+  if (S.data){ buildItems(); $('recvMsg').innerHTML = `<div class="msg info">Vorige sessie hersteld. Haal nieuwe data op voor een actuele stand.</div>`; setStep(2); if (!S.data.demo) pcRunAll(); }
   else render();
 }
 init();
